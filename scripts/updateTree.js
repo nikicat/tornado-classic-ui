@@ -5,41 +5,31 @@ import BloomFilter from 'bloomfilter.js'
 import { MerkleTree } from 'fixed-merkle-tree'
 import { buildMimcSponge } from 'circomlibjs'
 
-import networkConfig from '../networkConfig'
+import { networkConfigFor } from '../networkConfig'
 
-import { loadCachedEvents, save } from './helpers'
+import { eventsCacheFile, eventsCacheName } from '../constants/eventsCache'
+import { trees } from '../constants/merkleTree'
+import { chainFromArgv, loadCachedEvents, save } from './helpers'
 
 const TREES_FOLDER = 'static/trees'
 const TREES_PATH = './static/trees/'
 const EVENTS_PATH = './static/events/'
 
 const EVENTS = ['deposit']
-const enabledChains = ['1']
 let mimcHash
 
-const trees = {
-  PARTS_COUNT: 4,
-  LEVELS: 20 // const from contract
-}
-
-function getName({ path, type, instance, format = '.json', currName = 'eth' }) {
-  return `${path}${type.toLowerCase()}s_${currName}_${instance}${format}`
+function getName({ type, instance, currName }) {
+  return `${TREES_PATH}${eventsCacheName({ type, currency: currName, amount: instance })}`
 }
 
 function createTreeZip(netId) {
   try {
-    const config = networkConfig[`netId${netId}`]
+    const config = networkConfigFor(netId)
     const { instanceAddress: CONTRACTS } = config.tokens.eth
 
     for (const type of EVENTS) {
       for (const [instance] of Object.entries(CONTRACTS)) {
-        const baseFilename = getName({
-          type,
-          instance,
-          format: '',
-          path: TREES_PATH,
-          currName: config.currencyName.toLowerCase()
-        })
+        const baseFilename = getName({ type, instance, currName: config.currencyName.toLowerCase() })
 
         const treesFolder = fs.readdirSync(TREES_FOLDER)
 
@@ -58,25 +48,19 @@ function createTreeZip(netId) {
 
 async function createTree(netId) {
   try {
-    const { currencyName, tokens, deployedBlock } = networkConfig[`netId${netId}`]
+    const { currencyName, tokens, deployedBlock } = networkConfigFor(netId)
 
     const currName = currencyName.toLowerCase()
     const { instanceAddress: CONTRACTS } = tokens.eth
 
     for (const type of EVENTS) {
       for (const [instance] of Object.entries(CONTRACTS)) {
-        const filePath = getName({
-          type,
-          instance,
-          currName,
-          format: '',
-          path: TREES_PATH
-        })
+        const filePath = getName({ type, instance, currName })
 
         console.log('createTree', { type, instance })
 
         const { events } = await loadCachedEvents({
-          name: `${type}s_${currName}_${instance}.json`,
+          name: eventsCacheFile({ type, currency: currName, amount: instance }),
           directory: EVENTS_PATH,
           deployedBlock
         })
@@ -103,7 +87,7 @@ async function createTree(netId) {
         console.log('leaves', eventsData.leaves.length)
 
         const tree = new MerkleTree(trees.LEVELS, eventsData.leaves, {
-          zeroElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
+          zeroElement: trees.ZERO_ELEMENT,
           hashFunction: mimcHash
         })
 
@@ -137,10 +121,7 @@ async function initMimc() {
 }
 
 async function main() {
-  const [, , , chain] = process.argv
-  if (!enabledChains.includes(chain)) {
-    throw new Error(`Supported chain ids ${enabledChains.join(', ')}`)
-  }
+  const chain = chainFromArgv([1])
   await initMimc()
 
   await createTree(chain)

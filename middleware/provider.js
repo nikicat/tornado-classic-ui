@@ -1,4 +1,4 @@
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 const { hexToNumber } = require('web3-utils')
 
 const checkProvider = async ({ store, accounts, chainId, providerName }) => {
@@ -7,7 +7,7 @@ const checkProvider = async ({ store, accounts, chainId, providerName }) => {
     return
   }
 
-  if (!networkConfig[`netId${chainId}`]) {
+  if (!networkConfigFor(chainId)) {
     await store.dispatch('metamask/checkMismatchNetwork', chainId)
     return
   }
@@ -42,7 +42,7 @@ const providerMiddleware = async ({ store }) => {
     } else {
       const storedNetId = window.localStorage.getItem('netId')
 
-      if (networkConfig[`netId${storedNetId}`]) {
+      if (networkConfigFor(storedNetId)) {
         await store.dispatch('metamask/onNetworkChanged', { netId: Number(storedNetId) })
       }
     }

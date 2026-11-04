@@ -3,21 +3,22 @@ import 'dotenv/config'
 import fs from 'fs'
 import { uniqBy } from 'lodash'
 
-import networkConfig from '../networkConfig'
+import { networkConfigFor } from '../networkConfig'
 import ABI from '../abis/Instance.abi.json'
-import { loadCachedEvents, getPastEvents } from './helpers'
+import { EVENTS_CACHE_CHAINS, eventsCacheFile } from '../constants/eventsCache'
+import { chainFromArgv, loadCachedEvents, getPastEvents } from './helpers'
 
 const EVENTS_PATH = './static/events/'
 const EVENTS = ['Deposit', 'Withdrawal']
-const enabledChains = ['1', '56', '5']
 
 async function main(type, netId) {
-  const { tokens, nativeCurrency, deployedBlock } = networkConfig[`netId${netId}`]
+  const { tokens, nativeCurrency, deployedBlock } = networkConfigFor(netId)
   const CONTRACTS = tokens[nativeCurrency].instanceAddress
 
   for (const [instance, _contract] of Object.entries(CONTRACTS)) {
+    const fileName = eventsCacheFile({ type, currency: nativeCurrency, amount: instance })
     const cachedEvents = await loadCachedEvents({
-      name: `${type.toLowerCase()}s_${nativeCurrency}_${instance}.json`,
+      name: fileName,
       directory: EVENTS_PATH,
       deployedBlock
     })
@@ -25,12 +26,9 @@ async function main(type, netId) {
     console.log('cachedEvents count - ', cachedEvents.events.length)
     console.log('lastBlock - ', cachedEvents.lastBlock)
 
-    let events = []
-
-    events = await getPastEvents({
+    let events = await getPastEvents({
       type,
       netId,
-      events,
       contractAttrs: [ABI, _contract],
       fromBlock: cachedEvents.lastBlock + 1
     })
@@ -70,15 +68,12 @@ async function main(type, netId) {
     }
 
     const eventsJson = JSON.stringify(freshEvents, null, 2) + '\n'
-    fs.writeFileSync(`${EVENTS_PATH}${type.toLowerCase()}s_${nativeCurrency}_${instance}.json`, eventsJson)
+    fs.writeFileSync(`${EVENTS_PATH}${fileName}`, eventsJson)
   }
 }
 
 async function start() {
-  const [, , , chain] = process.argv
-  if (!enabledChains.includes(chain)) {
-    throw new Error(`Supported chain ids ${enabledChains.join(', ')}`)
-  }
+  const chain = chainFromArgv(EVENTS_CACHE_CHAINS)
 
   for await (const event of EVENTS) {
     await main(event, chain)

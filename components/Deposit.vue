@@ -67,6 +67,7 @@ import BalanceModalBox from '@/components/BalanceModalBox'
 import DepositModalBox from '@/components/DepositModalBox'
 
 import { ConnectButton } from '@/components/web3Connect'
+import { formatNotePrefix } from '@/utils'
 
 export default {
   components: {
@@ -147,7 +148,11 @@ export default {
     },
     openDepositModal() {
       this.$store.dispatch('application/prepareDeposit', {
-        prefix: `tornado-${this.selectedToken}-${this.selectedAmount}-${this.netId}`
+        prefix: formatNotePrefix({
+          currency: this.selectedToken,
+          amount: this.selectedAmount,
+          netId: this.netId
+        })
       })
       const depositModal = this.$buefy.modal.open({
         parent: this,

@@ -4,12 +4,20 @@ const {
   ALCHEMY_POLYGON_KEY,
   ALCHEMY_OPTIMISM_KEY,
   ALCHEMY_ARBITRUM_KEY,
-  ALCHEMY_GOERLI_KEY
+  ALCHEMY_GOERLI_KEY,
+  EVENTS_RPC_URL
 } = process.env
 
-export default {
+// Returns a provider entry for name with key appended to url, or no entry when key is unset.
+const keyed = (name, url, key) => (key ? { [name]: { name, url: url + key } } : {})
+
+const lightChainContracts = {
+  echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
+  'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+}
+
+const networkConfig = {
   netId1: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 80,
       fast: 50,
@@ -23,20 +31,19 @@ export default {
       address: 'https://etherscan.io/address/',
       block: 'https://etherscan.io/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Ethereum Mainnet',
     deployedBlock: 9116966,
     rpcUrls: {
-      Infura: {
-        name: 'Infura',
-        url: `https://mainnet.infura.io/v3/${INFURA_KEY}`
-      },
-      Alchemy: {
-        name: 'Alchemy',
-        url: `https://eth-mainnet.alchemyapi.io/v2/${ALCHEMY_MAINNET_KEY}`
+      ...keyed('Infura', 'https://mainnet.infura.io/v3/', INFURA_KEY),
+      ...keyed('Alchemy', 'https://eth-mainnet.alchemyapi.io/v2/', ALCHEMY_MAINNET_KEY),
+      PublicNode: {
+        name: 'PublicNode',
+        url: 'https://ethereum-rpc.publicnode.com'
       }
     },
+    // RPC for reading the pools' past events. The public node in rpcUrls refuses log ranges older than a day.
+    // This one serves old ranges, but it blocks eth_call to the pool contracts, so never use it for calls.
+    eventsRpcUrl: EVENTS_RPC_URL || 'https://gateway.tenderly.co/public/mainnet',
     multicall: '0xeefba1e63905ef1d7acba5a8513c70307c1ce441',
     registryContract: '0x58E8dCC13BE9780fC42E8723D8EaD4CF46943dF2',
     echoContractAccount: '0x9B27DD5Bb15d42DC224FCD0B7caEbBe16161Df42',
@@ -127,7 +134,6 @@ export default {
     'staking-rewards.contract.tornadocash.eth': '0x2FC93484614a34f26F7970CBB94615bA109BB4bf'
   },
   netId56: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 5,
       fast: 5,
@@ -141,12 +147,11 @@ export default {
       address: 'https://bscscan.com/address/',
       block: 'https://bscscan.com/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Binance Smart Chain',
     deployedBlock: 8158799,
+    // The most blocks one eth_getLogs request may span on this network's RPCs.
+    logsBlockRange: 4950,
     multicall: '0x41263cba59eb80dc200f3e2544eda4ed6a90e76c',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     rpcUrls: {
       publicRpc1: {
         name: 'BSC Public RPC 1',
@@ -179,10 +184,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 8159269,
       ENCRYPTED_NOTES_BLOCK: 8159269
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId137: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 100,
       fast: 75,
@@ -196,20 +200,15 @@ export default {
       address: 'https://polygonscan.com/address/',
       block: 'https://polygonscan.com/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Polygon (Matic) Network',
     deployedBlock: 16257962,
     multicall: '0x11ce4B23bD875D7F5C6a31084f55fDe1e9A87507',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     rpcUrls: {
-      Infura: {
-        name: 'Infura',
-        url: `https://polygon-mainnet.infura.io/v3/${INFURA_KEY}`
-      },
-      Alchemy: {
-        name: 'Alchemy',
-        url: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_POLYGON_KEY}`
+      ...keyed('Infura', 'https://polygon-mainnet.infura.io/v3/', INFURA_KEY),
+      ...keyed('Alchemy', 'https://polygon-mainnet.g.alchemy.com/v2/', ALCHEMY_POLYGON_KEY),
+      PublicNode: {
+        name: 'PublicNode',
+        url: 'https://polygon-bor-rpc.publicnode.com'
       }
     },
     tokens: {
@@ -230,10 +229,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 16257996,
       ENCRYPTED_NOTES_BLOCK: 16257996
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId10: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 0.001,
       fast: 0.001,
@@ -247,21 +245,16 @@ export default {
       address: 'https://optimistic.etherscan.io/address/',
       block: 'https://optimistic.etherscan.io/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Optimism',
     deployedBlock: 2243689,
     multicall: '0x35A6Cdb2C9AD4a45112df4a04147EB07dFA01aB7',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     ovmGasPriceOracleContract: '0x420000000000000000000000000000000000000F',
     rpcUrls: {
-      Alchemy: {
-        name: 'Alchemy',
-        url: `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_OPTIMISM_KEY}`
-      },
-      Infura: {
-        name: 'Infura',
-        url: `https://optimism-mainnet.infura.io/v3/${INFURA_KEY}`
+      ...keyed('Alchemy', 'https://opt-mainnet.g.alchemy.com/v2/', ALCHEMY_OPTIMISM_KEY),
+      ...keyed('Infura', 'https://optimism-mainnet.infura.io/v3/', INFURA_KEY),
+      PublicNode: {
+        name: 'PublicNode',
+        url: 'https://optimism-rpc.publicnode.com'
       }
     },
     tokens: {
@@ -282,10 +275,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 2243694,
       ENCRYPTED_NOTES_BLOCK: 2243694
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId42161: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 4,
       fast: 3,
@@ -299,25 +291,16 @@ export default {
       address: 'https://arbiscan.io/address/',
       block: 'https://arbiscan.io/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Arbitrum One',
     deployedBlock: 3430648,
     multicall: '0x842eC2c7D803033Edf55E478F461FC547Bc54EB2',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     rpcUrls: {
       Arbitrum: {
         name: 'Arbitrum Public RPC',
         url: 'https://arb1.arbitrum.io/rpc'
       },
-      Alchemy: {
-        name: 'Alchemy',
-        url: `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_ARBITRUM_KEY}`
-      },
-      Infura: {
-        name: 'Infura',
-        url: `https://arbitrum-mainnet.infura.io/v3/${INFURA_KEY}`
-      }
+      ...keyed('Alchemy', 'https://arb-mainnet.g.alchemy.com/v2/', ALCHEMY_ARBITRUM_KEY),
+      ...keyed('Infura', 'https://arbitrum-mainnet.infura.io/v3/', INFURA_KEY)
     },
     tokens: {
       eth: {
@@ -337,10 +320,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 3430605,
       ENCRYPTED_NOTES_BLOCK: 3430605
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId100: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 6,
       fast: 5,
@@ -354,12 +336,9 @@ export default {
       address: 'https://blockscout.com/xdai/mainnet/address/',
       block: 'https://blockscout.com/xdai/mainnet/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Gnosis Chain',
     deployedBlock: 17754561,
     multicall: '0xb5b692a88bdfc81ca69dcb1d924f59f0413a602a',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     rpcUrls: {
       publicRpc: {
         name: 'Gnosis Chain RPC',
@@ -384,10 +363,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 17754564,
       ENCRYPTED_NOTES_BLOCK: 17754564
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId43114: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 225,
       fast: 35,
@@ -401,12 +379,9 @@ export default {
       address: 'https://snowtrace.io/address/',
       block: 'https://snowtrace.io/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Avalanche Mainnet',
     deployedBlock: 4429818,
     multicall: '0xe86e3989c74293Acc962156cd3F525c07b6a1B6e',
-    echoContractAccount: '0xa75BF2815618872f155b7C4B0C81bF990f5245E4',
     rpcUrls: {
       publicRpc: {
         name: 'Avalanche RPC',
@@ -430,10 +405,9 @@ export default {
       NOTE_ACCOUNT_BLOCK: 4429813,
       ENCRYPTED_NOTES_BLOCK: 4429813
     },
-    'tornado-proxy-light.contract.tornadocash.eth': '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'
+    ...lightChainContracts
   },
   netId5: {
-    rpcCallRetryAttempt: 15,
     gasPrices: {
       instant: 80,
       fast: 50,
@@ -447,18 +421,13 @@ export default {
       address: 'https://goerli.etherscan.io/address/',
       block: 'https://goerli.etherscan.io/block/'
     },
-    merkleTreeHeight: 20,
-    emptyElement: '21663839004416932945382355908790599225266501822907911457504978515578255421292',
     networkName: 'Ethereum Goerli',
     deployedBlock: 3781595,
     multicall: '0x77dca2c955b15e9de4dbbcf1246b4b85b651e50e',
     echoContractAccount: '0x37e6859804b6499d1e4a86d70a5fdd5de6a0ac65',
     aggregatorContract: '0x8cb1436F64a3c33aD17bb42F94e255c4c0E871b2',
     rpcUrls: {
-      Alchemy: {
-        name: 'Alchemy',
-        url: `https://eth-goerli.alchemyapi.io/v2/${ALCHEMY_GOERLI_KEY}`
-      }
+      ...keyed('Alchemy', 'https://eth-goerli.alchemyapi.io/v2/', ALCHEMY_GOERLI_KEY)
     },
     tokens: {
       eth: {
@@ -544,4 +513,28 @@ export default {
     'governance.contract.tornadocash.eth': '0x5efda50f22d34F262c29268506C5Fa42cB56A1Ce',
     'tornado-proxy.contract.tornadocash.eth': '0x454d870a72e29d5e5697f635128d18077bd04c60'
   }
+}
+
+/** Returns the default RPC of a network, which is the first `{ name, url }` entry in its `rpcUrls`. */
+export const defaultRpc = ({ rpcUrls }) => Object.values(rpcUrls)[0]
+
+// Drop networks left without any RPC (e.g. Goerli without ALCHEMY_GOERLI_KEY)
+const configuredNetworks = Object.fromEntries(
+  Object.entries(networkConfig).filter(([, { rpcUrls }]) => Object.keys(rpcUrls).length)
+)
+
+export default configuredNetworks
+
+/** Returns the config of the network with chain id netId (a number or numeric string), or undefined when it is not configured. */
+export const networkConfigFor = (netId) => configuredNetworks[`netId${netId}`]
+
+/** Returns the address of the pool contract for `amount` of `currency` on network netId. */
+export const poolAddress = ({ netId, currency, amount }) =>
+  networkConfigFor(netId).tokens[currency].instanceAddress[amount]
+
+// Returns the RPC URL that reads a network's pool events while rpcUrl is in use.
+// Returns rpcUrl itself when it is a custom RPC or the network has no eventsRpcUrl.
+export function getEventsRpcUrl({ rpcUrls, eventsRpcUrl }, rpcUrl) {
+  const bundled = Object.values(rpcUrls).some(({ url }) => url === rpcUrl)
+  return (bundled && eventsRpcUrl) || rpcUrl
 }

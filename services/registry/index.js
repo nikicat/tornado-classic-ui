@@ -3,8 +3,8 @@ import { BigNumber as BN } from 'bignumber.js'
 import { toChecksumAddress } from 'web3-utils'
 
 import { graph } from '@/services'
-import networkConfig from '@/networkConfig'
-import { REGISTRY_DEPLOYED_BLOCK } from '@/constants'
+import networkConfig, { networkConfigFor } from '@/networkConfig'
+import { REGISTRY_DEPLOYED_BLOCK, LAST_EVENTS_STORE, REGISTER_EVENTS_STORE } from '@/constants'
 
 import AggregatorABI from '@/abis/Aggregator.abi.json'
 import RelayerRegistryABI from '@/abis/RelayerRegistry.abi.json'
@@ -18,7 +18,7 @@ class RelayerRegister {
     this.provider = provider
     this.$indexedDB = window.$nuxt.$indexedDB(1)
 
-    const { registryContract, aggregatorContract } = networkConfig.netId1
+    const { registryContract, aggregatorContract } = networkConfigFor(1)
 
     this.aggregator = new this.provider.Contract(AggregatorABI, aggregatorContract)
     this.relayerRegistry = new this.provider.Contract(RelayerRegistryABI, registryContract)
@@ -59,7 +59,7 @@ class RelayerRegister {
           blockNumber: lastSyncBlock,
           name: storeName
         },
-        storeName: 'lastEvents'
+        storeName: LAST_EVENTS_STORE
       })
 
       if (events.length) {
@@ -77,13 +77,13 @@ class RelayerRegister {
       const blockTo = await this.provider.getBlockNumber()
 
       const cachedEvents = await this.$indexedDB.getAll({
-        storeName: 'register_events'
+        storeName: REGISTER_EVENTS_STORE
       })
 
       const lastBlock = await this.$indexedDB.getFromIndex({
         indexName: 'name',
-        key: 'register_events',
-        storeName: 'lastEvents'
+        key: REGISTER_EVENTS_STORE,
+        storeName: LAST_EVENTS_STORE
       })
 
       if (lastBlock) {
@@ -131,7 +131,7 @@ class RelayerRegister {
         }
       }
 
-      await this.saveEvents({ storeName: 'register_events', ...relayers })
+      await this.saveEvents({ storeName: REGISTER_EVENTS_STORE, ...relayers })
       allRelayers = allRelayers.concat(relayers.events)
     }
 

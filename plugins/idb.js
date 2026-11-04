@@ -1,7 +1,13 @@
 import { openDB, deleteDB } from 'idb'
 
 import networkConfig from '@/networkConfig'
-import { INDEX_DB_ERROR } from '@/constants'
+import {
+  INDEX_DB_ERROR,
+  LAST_EVENTS_STORE,
+  REGISTER_EVENTS_STORE,
+  eventsCacheName,
+  eventsType
+} from '@/constants'
 
 // TODO method for migration, remove indexed
 class IndexedDB {
@@ -240,7 +246,7 @@ export default async (ctx, inject) => {
       keyPath: 'transactionHash'
     },
     {
-      name: 'lastEvents',
+      name: LAST_EVENTS_STORE,
       keyPath: 'name',
       indexes: LAST_EVENT_INDEXES
     }
@@ -255,7 +261,7 @@ export default async (ctx, inject) => {
 
     if (netId === 1) {
       stores.push({
-        name: 'register_events',
+        name: REGISTER_EVENTS_STORE,
         keyPath: 'ensName'
       })
     }
@@ -271,12 +277,12 @@ export default async (ctx, inject) => {
 
         stores.push(
           {
-            name: `deposits_${token}_${amount}`,
+            name: eventsCacheName({ type: eventsType.DEPOSIT, currency: token, amount }),
             keyPath: 'leafIndex', // the key by which it refers to the object must be in all instances of the storage
             indexes: DEPOSIT_INDEXES
           },
           {
-            name: `withdrawals_${token}_${amount}`,
+            name: eventsCacheName({ type: eventsType.WITHDRAWAL, currency: token, amount }),
             keyPath: 'transactionHash',
             indexes: WITHDRAWAL_INDEXES
           },

@@ -3,12 +3,12 @@ import 'dotenv/config'
 import fs from 'fs'
 import { uniqBy } from 'lodash'
 
-import networkConfig from '../networkConfig'
+import { networkConfigFor } from '../networkConfig'
 import ABI from '../abis/TornadoProxy.abi.json'
-import { getPastEvents, loadCachedEvents } from './helpers'
+import { EVENTS_CACHE_CHAINS } from '../constants/eventsCache'
+import { chainFromArgv, getPastEvents, loadCachedEvents } from './helpers'
 
 const EVENTS_PATH = './static/events/'
-const enabledChains = ['1', '5', '56']
 
 async function saveEncryptedNote(netId) {
   const {
@@ -16,11 +16,10 @@ async function saveEncryptedNote(netId) {
     'tornado-proxy.contract.tornadocash.eth': tornadoProxy,
     'tornado-router.contract.tornadocash.eth': tornadoRouter,
     'tornado-proxy-light.contract.tornadocash.eth': lightProxy
-  } = networkConfig[`netId${netId}`]
+  } = networkConfigFor(netId)
 
   const contractAddress = tornadoRouter || tornadoProxy || lightProxy
 
-  let encryptedEvents = []
   const name = `encrypted_notes_${netId}.json`
 
   const cachedEvents = await loadCachedEvents({
@@ -31,10 +30,9 @@ async function saveEncryptedNote(netId) {
 
   console.log('cachedEvents', cachedEvents.events.length)
 
-  encryptedEvents = await getPastEvents({
+  let encryptedEvents = await getPastEvents({
     netId,
     type: 'EncryptedNote',
-    events: encryptedEvents,
     fromBlock: cachedEvents.lastBlock + 1,
     contractAttrs: [ABI, contractAddress]
   })
@@ -61,12 +59,7 @@ async function saveEncryptedNote(netId) {
 }
 
 async function main() {
-  const [, , , chain] = process.argv
-  if (!enabledChains.includes(chain)) {
-    throw new Error(`Supported chain ids ${enabledChains.join(', ')}`)
-  }
-
-  await saveEncryptedNote(chain)
+  await saveEncryptedNote(chainFromArgv(EVENTS_CACHE_CHAINS))
 }
 
 main()

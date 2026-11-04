@@ -1,12 +1,12 @@
 import { EchoContract } from './Contract'
 
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 
 export const getters = {
   echoContract: (state, getters, rootState, rootGetters) => {
     const netId = rootState.metamask.netId
     const { url } = rootGetters['settings/currentRpc']
-    const address = networkConfig[`netId${netId}`].echoContractAccount
+    const address = networkConfigFor(netId).echoContractAccount
 
     return new EchoContract({ rpcUrl: url, address })
   },

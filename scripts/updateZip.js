@@ -1,6 +1,7 @@
 import { uniqBy } from 'lodash'
 
-import networkConfig from '../networkConfig'
+import { networkConfigFor } from '../networkConfig'
+import { EVENTS_CACHE_CHAINS, eventsCacheFile } from '../constants/eventsCache'
 import { loadCachedEvents, save } from './helpers'
 
 const EVENTS_PATH = './static/events/'
@@ -14,13 +15,13 @@ function updateEncrypted(netId) {
   } catch {}
 }
 async function updateCommon(netId) {
-  const { nativeCurrency, tokens } = networkConfig[`netId${netId}`]
+  const { nativeCurrency, tokens } = networkConfigFor(netId)
 
   console.log(Object.keys(tokens[nativeCurrency].instanceAddress))
   for await (const type of EVENTS) {
     for await (const instance of Object.keys(tokens[nativeCurrency].instanceAddress)) {
       console.warn('instance', instance)
-      const filename = `${type.toLowerCase()}s_${nativeCurrency}_${instance}.json`
+      const filename = eventsCacheFile({ type, currency: nativeCurrency, amount: instance })
       const isSaved = save(`${EVENTS_PATH}${filename}`)
       if (isSaved) {
         try {
@@ -34,7 +35,7 @@ async function updateCommon(netId) {
 }
 
 async function testCommon(netId, type, filename) {
-  const { deployedBlock } = networkConfig[`netId${netId}`]
+  const { deployedBlock } = networkConfigFor(netId)
 
   const cachedEvents = await loadCachedEvents({
     name: filename,
@@ -58,9 +59,7 @@ async function testCommon(netId, type, filename) {
 }
 
 async function main() {
-  const NETWORKS = [1, 5, 56]
-
-  for await (const netId of NETWORKS) {
+  for await (const netId of EVENTS_CACHE_CHAINS) {
     updateEncrypted(netId)
     await updateCommon(netId)
   }

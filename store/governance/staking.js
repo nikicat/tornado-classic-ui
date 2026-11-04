@@ -1,7 +1,6 @@
-import Web3 from 'web3'
 import { numberToHex, fromWei } from 'web3-utils'
 
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 
 import TornadoStakingRewardsABI from '@/abis/TornadoStakingRewards.abi.json'
 
@@ -13,14 +12,11 @@ export const state = () => {
 }
 
 export const getters = {
-  stakingRewardsContract: (state, getters, rootState) => ({ netId }) => {
-    const config = networkConfig[`netId${netId}`]
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    const address = config['staking-rewards.contract.tornadocash.eth']
+  stakingRewardsContract: (state, getters, rootState, rootGetters) => ({ netId }) => {
+    const address = networkConfigFor(netId)['staking-rewards.contract.tornadocash.eth']
 
     if (address) {
-      const web3 = new Web3(url)
-      return new web3.eth.Contract(TornadoStakingRewardsABI, address)
+      return rootGetters['settings/contractAt'](netId, TornadoStakingRewardsABI, address)
     }
 
     return null

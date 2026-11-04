@@ -2,55 +2,60 @@ import Web3 from 'web3'
 
 import { graph } from '@/services'
 import { download } from '@/store/snark'
-import networkConfig from '@/networkConfig'
+import { networkConfigFor, poolAddress } from '@/networkConfig'
 import InstanceABI from '@/abis/Instance.abi.json'
-import { CONTRACT_INSTANCES, eventsType } from '@/constants'
-import { sleep, formatEvents, capitalizeFirstLetter } from '@/utils'
+import {
+  CONTRACT_INSTANCES,
+  EVENTS_CACHE_CHAINS,
+  LAST_EVENTS_STORE,
+  eventsType,
+  eventsCacheFile,
+  eventsCacheName
+} from '@/constants'
+import { retry, formatEvents, splitBlockRange, fetchLogsInRanges, capitalizeFirstLetter } from '@/utils'
+
+// Block span of each backward step of getStatisticsRpc on networks without logsBlockRange.
+const STATISTICS_STEP = 4950
 
 class EventService {
-  constructor({ netId, amount, currency, factoryMethods }) {
+  constructor({ netId, amount, currency, type, factoryMethods }) {
     this.idb = window.$nuxt.$indexedDB(netId)
 
-    const { nativeCurrency } = networkConfig[`netId${netId}`]
+    const { nativeCurrency } = networkConfigFor(netId)
 
     this.netId = netId
     this.amount = amount
     this.currency = currency
+    this.type = type
+    this.instanceName = eventsCacheName({ type, currency, amount })
+    this.graphMethod = `getAll${capitalizeFirstLetter(type)}s`
 
     this.factoryMethods = factoryMethods
-    this.contract = this.getContract({ netId, amount, currency })
+    this.contract = factoryMethods.getContract(poolAddress({ netId, currency, amount }))
 
     this.isNative = nativeCurrency === this.currency
-    this.hasCache = this.isNative && (Number(this.netId) === 1 || Number(this.netId) === 56)
+    this.hasCache = this.isNative && EVENTS_CACHE_CHAINS.includes(Number(this.netId))
   }
 
-  getInstanceName(type) {
-    return `${type}s_${this.currency}_${this.amount}`
-  }
-
-  async getEvents(type) {
-    let cachedEvents = await this.getEventsFromDB(type)
+  async getEvents() {
+    let cachedEvents = await this.getEventsFromDB()
 
     if (!cachedEvents && this.hasCache) {
-      cachedEvents = await this.getEventsFromCache(type)
+      cachedEvents = await this.getEventsFromCache()
     }
     return cachedEvents
   }
-  async updateEvents(type, cachedEvents) {
-    const { deployedBlock } = networkConfig[`netId${this.netId}`]
+  async updateEvents(cachedEvents) {
+    const { deployedBlock } = networkConfigFor(this.netId)
 
-    const savedEvents = cachedEvents || (await this.getEvents(type))
+    const savedEvents = cachedEvents || (await this.getEvents())
 
     let fromBlock = deployedBlock
     if (savedEvents) {
       fromBlock = savedEvents.lastBlock + 1
     }
 
-    const newEvents = await this.getEventsFromBlock({
-      type,
-      fromBlock,
-      graphMethod: `getAll${capitalizeFirstLetter(type)}s`
-    })
+    const newEvents = await this.getEventsFromBlock({ fromBlock })
 
     const allEvents = [].concat(savedEvents?.events || [], newEvents?.events || []).sort((a, b) => {
       if (a.leafIndex && b.leafIndex) {
@@ -61,18 +66,16 @@ class EventService {
 
     const lastBlock = allEvents[allEvents.length - 1].blockNumber
 
-    this.saveEvents({ events: allEvents, lastBlock, type })
+    this.saveEvents({ events: allEvents, lastBlock })
 
     return {
       events: allEvents,
       lastBlock
     }
   }
-  async findEvent({ eventName, eventToFind, type }) {
-    const instanceName = this.getInstanceName(type)
-
+  async findEvent({ eventName, eventToFind }) {
     let event = await this.idb.getFromIndex({
-      storeName: instanceName,
+      storeName: this.instanceName,
       indexName: eventName,
       key: eventToFind
     })
@@ -81,7 +84,7 @@ class EventService {
       return event
     }
 
-    const savedEvents = await this.getEvents(type)
+    const savedEvents = await this.getEvents()
     if (savedEvents) {
       event = savedEvents.events.find((event) => event[eventName] === eventToFind)
       if (event) {
@@ -89,21 +92,14 @@ class EventService {
       }
     }
 
-    const freshEvents = await this.updateEvents(type)
+    const freshEvents = await this.updateEvents()
     event = freshEvents && freshEvents?.events.find((event) => event[eventName] === eventToFind)
 
     return event
   }
 
-  getContract({ netId, amount, currency }) {
-    const config = networkConfig[`netId${netId}`]
-    const address = config.tokens[currency].instanceAddress[amount]
-    return this.factoryMethods.getContract(address)
-  }
-
-  async getEventsFromCache(type) {
+  async getEventsFromCache() {
     try {
-      const instanceName = this.getInstanceName(type)
       if (!CONTRACT_INSTANCES.includes(String(this.amount))) {
         console.error(`Amount doesn't includes in contract instances`)
         return
@@ -111,7 +107,7 @@ class EventService {
 
       const module = await download({
         contentType: 'string',
-        name: `events/${instanceName}.json.zip`
+        name: `events/${eventsCacheFile(this)}.zip`
       })
 
       if (module) {
@@ -122,30 +118,23 @@ class EventService {
           lastBlock: events[events.length - 1].blockNumber
         }
       }
-
-      return {
-        events: [],
-        lastBlock: ''
-      }
     } catch (err) {
       return undefined
     }
   }
 
-  async getEventsFromDB(type) {
+  async getEventsFromDB() {
     try {
-      const instanceName = this.getInstanceName(type)
-
-      const savedEvents = await this.idb.getAll({ storeName: instanceName })
+      const savedEvents = await this.idb.getAll({ storeName: this.instanceName })
 
       if (!savedEvents || !savedEvents.length) {
         return undefined
       }
 
       const event = await this.idb.getFromIndex({
-        storeName: 'lastEvents',
+        storeName: LAST_EVENTS_STORE,
         indexName: 'name',
-        key: instanceName
+        key: this.instanceName
       })
 
       return {
@@ -157,52 +146,34 @@ class EventService {
     }
   }
 
+  // Called on a deposit service: the latest deposits of the pool, at least eventsCount of them when
+  // the pool has that many, fewer when an RPC request fails.
   async getStatisticsRpc({ eventsCount }) {
-    const { deployedBlock } = networkConfig[`netId${this.netId}`]
-    const savedEvents = await this.getEvents(eventsType.DEPOSIT)
+    const savedEvents = await this.getEvents()
 
-    if (savedEvents.events.length) {
-      const { events } = await this.updateEvents(eventsType.DEPOSIT, savedEvents)
+    if (savedEvents) {
+      const { events } = await this.updateEvents(savedEvents)
       return events
     }
 
-    const blockRange = 4950
-    const fromBlock = deployedBlock
-    const { blockDifference, currentBlockNumber } = await this.getBlocksDiff({ fromBlock })
-
-    let numberParts = blockDifference === 0 ? 1 : Math.ceil(blockDifference / blockRange)
-    const part = Math.ceil(blockDifference / numberParts)
+    const { deployedBlock, logsBlockRange = STATISTICS_STEP } = networkConfigFor(this.netId)
+    const ranges = splitBlockRange({
+      fromBlock: deployedBlock,
+      toBlock: await this.factoryMethods.getBlockNumber(),
+      maxRange: logsBlockRange
+    }).reverse()
 
     let events = []
-    let toBlock = currentBlockNumber
-
-    if (fromBlock < currentBlockNumber) {
-      for (let i = 0; i < numberParts; i++) {
-        try {
-          await sleep(200)
-          const partOfEvents = await this.getEventsPartFromRpc({
-            fromBlock: toBlock - part,
-            toBlock,
-            type: eventsType.DEPOSIT
-          })
-
-          if (partOfEvents) {
-            events = events.concat(partOfEvents.events)
-            if (eventsCount <= events.length) {
-              break
-            }
-          }
-          toBlock -= part
-        } catch {
-          numberParts = numberParts + 1
+    try {
+      for (const range of ranges) {
+        events = events.concat(await retry(() => this.fetchEventsInRange(range)))
+        if (eventsCount <= events.length) {
+          break
         }
       }
-      if (eventsCount !== events.length) {
-        const savedEvents = await this.getEvents(eventsType.DEPOSIT)
-        events = events.concat(savedEvents?.events || [])
-      }
+    } catch (err) {
+      console.error(`getStatisticsRpc has error: ${err.message}`)
     }
-
     return events
   }
 
@@ -216,152 +187,64 @@ class EventService {
       })
       return {
         events,
-        lastBlock: lastSyncBlock
+        lastBlock: Number(lastSyncBlock) || 0
       }
     } catch (err) {
-      return undefined
+      return { events: [], lastBlock: 0 }
     }
   }
 
-  async getBlocksDiff({ fromBlock }) {
-    const currentBlockNumber = await this.factoryMethods.getBlockNumber()
-
-    return {
-      currentBlockNumber,
-      blockDifference: Math.ceil(currentBlockNumber - fromBlock)
-    }
+  async fetchEventsInRange({ fromBlock, toBlock }) {
+    const events = await this.contract.getPastEvents(capitalizeFirstLetter(this.type), { fromBlock, toBlock })
+    return formatEvents(events, this.type)
   }
 
-  async getEventsPartFromRpc({ fromBlock, toBlock, type }) {
+  async getEventsFromRpc({ fromBlock }) {
     try {
-      const { currentBlockNumber } = await this.getBlocksDiff({ fromBlock })
-
-      if (fromBlock > currentBlockNumber) {
-        return {
-          events: [],
-          lastBlock: fromBlock
-        }
-      }
-
-      const events = await this.contract.getPastEvents(capitalizeFirstLetter(type), {
+      const { logsBlockRange } = networkConfigFor(this.netId)
+      return await fetchLogsInRanges({
         fromBlock,
-        toBlock
+        toBlock: await this.factoryMethods.getBlockNumber(),
+        maxRange: logsBlockRange,
+        fetchRange: (range) => this.fetchEventsInRange(range)
       })
-
-      if (!events?.length) {
-        return {
-          events: [],
-          lastBlock: fromBlock
-        }
-      }
-      return {
-        events: formatEvents(events, type),
-        lastBlock: events[events.length - 1].blockNumber
-      }
-    } catch (err) {
-      return undefined
-    }
-  }
-
-  async getBatchEventsFromRpc({ fromBlock, type }) {
-    try {
-      const blockRange = 4950
-      const { blockDifference, currentBlockNumber } = await this.getBlocksDiff({ fromBlock })
-
-      let numberParts = blockDifference === 0 ? 1 : Math.ceil(blockDifference / blockRange)
-      const part = Math.ceil(blockDifference / numberParts)
-
-      let events = []
-      let toBlock = fromBlock + part
-
-      if (fromBlock < currentBlockNumber) {
-        if (toBlock >= currentBlockNumber) {
-          toBlock = 'latest'
-          numberParts = 1
-        }
-
-        for (let i = 0; i < numberParts; i++) {
-          try {
-            await sleep(200)
-            const partOfEvents = await this.getEventsPartFromRpc({ fromBlock, toBlock, type })
-            if (partOfEvents) {
-              events = events.concat(partOfEvents.events)
-            }
-            fromBlock = toBlock
-            toBlock += part
-          } catch {
-            numberParts = numberParts + 1
-          }
-        }
-        if (events.length) {
-          return {
-            events,
-            lastBlock: toBlock === 'latest' ? currentBlockNumber : toBlock
-          }
-        }
-      }
-      return undefined
-    } catch (err) {
-      return undefined
-    }
-  }
-
-  async getEventsFromRpc({ fromBlock, type }) {
-    try {
-      let events
-
-      if (Number(this.netId) === 56) {
-        const rpcEvents = await this.getBatchEventsFromRpc({ fromBlock, type })
-        events = rpcEvents?.events || []
-      } else {
-        const rpcEvents = await this.getEventsPartFromRpc({ fromBlock, toBlock: 'latest', type })
-        events = rpcEvents?.events || []
-      }
-      return events
     } catch (err) {
       return []
     }
   }
 
-  async getEventsFromBlock({ fromBlock, graphMethod, type }) {
-    try {
-      // ToDo think about undefined
-      const graphEvents = await this.getEventsFromGraph({ fromBlock, methodName: graphMethod })
-      const lastSyncBlock = fromBlock > graphEvents?.lastBlock ? fromBlock : graphEvents?.lastBlock
-      const rpcEvents = await this.getEventsFromRpc({ fromBlock: lastSyncBlock, type })
+  async getEventsFromBlock({ fromBlock }) {
+    const graphEvents = await this.getEventsFromGraph({ fromBlock, methodName: this.graphMethod })
+    const lastSyncBlock = Math.max(fromBlock, graphEvents.lastBlock)
+    const rpcEvents = await this.getEventsFromRpc({ fromBlock: lastSyncBlock })
 
-      const allEvents = [].concat(graphEvents?.events || [], rpcEvents || [])
-      if (allEvents.length) {
-        return {
-          events: allEvents,
-          lastBlock: allEvents[allEvents.length - 1].blockNumber
-        }
+    const allEvents = graphEvents.events.concat(rpcEvents)
+    if (allEvents.length) {
+      return {
+        events: allEvents,
+        lastBlock: allEvents[allEvents.length - 1].blockNumber
       }
-      return undefined
-    } catch (err) {
-      return undefined
     }
+    return undefined
   }
 
-  async saveEvents({ events, lastBlock, type }) {
+  async saveEvents({ events, lastBlock }) {
     try {
       if (!events || !events.length || this.idb.isBlocked) {
         return
       }
 
-      const instanceName = this.getInstanceName(type)
-
       await this.idb.createMultipleTransactions({
         data: events,
-        storeName: instanceName
+        storeName: this.instanceName
       })
 
       await this.idb.putItem({
         data: {
           blockNumber: lastBlock,
-          name: instanceName
+          name: this.instanceName
         },
-        storeName: 'lastEvents'
+        storeName: LAST_EVENTS_STORE
       })
     } catch (err) {
       console.error('saveEvents has error:', err.message)
@@ -385,9 +268,9 @@ class EventsFactory {
   }
 
   getService = (payload) => {
-    const instanceName = `${payload.currency}_${payload.amount}`
-    if (this.instances.has(instanceName)) {
-      return this.instances.get(instanceName)
+    const key = eventsCacheName(payload)
+    if (this.instances.has(key)) {
+      return this.instances.get(key)
     }
 
     const instance = new EventService({
@@ -397,8 +280,23 @@ class EventsFactory {
         getBlockNumber: this.getBlockNumber
       }
     })
-    this.instances.set(instanceName, instance)
+    this.instances.set(key, instance)
     return instance
+  }
+
+  // Returns the deposit and withdrawal event services of one pool.
+  getPool = ({ netId, currency, amount }) => {
+    return {
+      deposits: this.getService({ netId, amount, currency, type: eventsType.DEPOSIT }),
+      withdrawals: this.getService({ netId, amount, currency, type: eventsType.WITHDRAWAL })
+    }
+  }
+
+  // Updates the events of both services of every pool, all at once.
+  updatePools = (pools) => {
+    return Promise.all(
+      pools.flatMap((pool) => [pool.deposits.updateEvents(), pool.withdrawals.updateEvents()])
+    )
   }
 }
 

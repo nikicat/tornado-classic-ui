@@ -30,7 +30,7 @@ jobs:
       - name: Linting JS
         run: yarn lint
       - name: Build
-        run: yarn generate
+        run: yarn release
         env:
           INFURA_KEY: ${{ secrets.INFURA_KEY }}
           ALCHEMY_MAINNET_KEY: ${{ secrets.ALCHEMY_MAINNET_KEY }}
@@ -42,6 +42,7 @@ jobs:
           OLD_STORE_NAME: ${{ secrets.OLD_STORE_NAME }}
           STORE_NAME: ${{ secrets.STORE_NAME }}
           APP_ENS_NAME: ${{ secrets.APP_ENS_NAME }}
+          EVENTS_RPC_URL: ${{ secrets.EVENTS_RPC_URL }}
       - name: Upload artefact
         uses: actions/upload-artifact@v1.0.0
         with:
@@ -77,15 +78,11 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v2
-      - name: Download artifact `dist`
-        uses: actions/download-artifact@v1
-        with:
-          name: dist
       - name: Build and push Docker image
         uses: docker/build-push-action@v1.1.0
         with:
-          path: dist
           dockerfile: Dockerfile
+          build_args: INFURA_KEY=${{ secrets.INFURA_KEY }},ALCHEMY_MAINNET_KEY=${{ secrets.ALCHEMY_MAINNET_KEY }},ALCHEMY_POLYGON_KEY=${{ secrets.ALCHEMY_POLYGON_KEY }},ALCHEMY_OPTIMISM_KEY=${{ secrets.ALCHEMY_OPTIMISM_KEY }},ALCHEMY_ARBITRUM_KEY=${{ secrets.ALCHEMY_ARBITRUM_KEY }},ALCHEMY_GOERLI_KEY=${{ secrets.ALCHEMY_GOERLI_KEY }},WC_BRIDGE=${{ secrets.WC_BRIDGE }},OLD_STORE_NAME=${{ secrets.OLD_STORE_NAME }},STORE_NAME=${{ secrets.STORE_NAME }},APP_ENS_NAME=${{ secrets.APP_ENS_NAME }},EVENTS_RPC_URL=${{ secrets.EVENTS_RPC_URL }}
           repository: tornadocash/ui
           tags: latest
           username: ${{ secrets.DOCKER_USERNAME }}

@@ -4,7 +4,7 @@ import { hexToNumber, numberToHex } from 'web3-utils'
 import { SnackbarProgrammatic as Snackbar, DialogProgrammatic as Dialog } from 'buefy'
 
 import { PROVIDERS } from '@/constants'
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 import { walletConnectConnector } from '@/services'
 
 import SanctionsListAbi from '@/abis/SanctionsList.abi'
@@ -42,17 +42,17 @@ const getters = {
     return state.netId
   },
   networkName(state) {
-    return networkConfig[`netId${state.netId}`].networkName
+    return networkConfigFor(state.netId).networkName
   },
   currency(state) {
-    return networkConfig[`netId${state.netId}`].currencyName
+    return networkConfigFor(state.netId).currencyName
   },
   nativeCurrency(state) {
-    return networkConfig[`netId${state.netId}`].nativeCurrency
+    return networkConfigFor(state.netId).nativeCurrency
   },
   networkConfig(state) {
-    const conf = networkConfig[`netId${state.netId}`]
-    return conf || networkConfig.netId1
+    const conf = networkConfigFor(state.netId)
+    return conf || networkConfigFor(1)
   },
   getEthereumProvider: (state, getters) => (netId) => {
     switch (state.providerName) {
@@ -307,7 +307,7 @@ const actions = {
       if (getters.isWalletConnect) {
         dispatch('loading/disable', {}, { root: true })
 
-        const networkName = networkConfig[`netId${params.netId}`].networkName
+        const networkName = networkConfigFor(params.netId).networkName
 
         const { result } = await Dialog.confirm({
           title: this.app.i18n.t('changeNetwork'),
@@ -349,7 +349,7 @@ const actions = {
 
     if (netId !== 'loading' && Number(state.netId) !== Number(netId)) {
       try {
-        if (!networkConfig[`netId${netId}`]) {
+        if (!networkConfigFor(netId)) {
           dispatch('clearProvider')
 
           Snackbar.open({

@@ -1,7 +1,7 @@
 /* eslint-disable no-console */
 import { toBN, toChecksumAddress } from 'web3-utils'
 
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 import offchainOracleABI from '@/abis/OffchainOracle.abi.json'
 
 const offchainOracleAddress = '0x07D91f5fb9Bf7798734C3f606dB065549F6893bb'
@@ -33,7 +33,7 @@ export const getters = {
   },
   getArgsForOracle: (state, getters, rootState, rootGetters) => {
     const tokens = {
-      ...networkConfig.netId1.tokens,
+      ...networkConfigFor(1).tokens,
       ...TOKENS
     }
     const tokenAddresses = []
@@ -72,14 +72,13 @@ export const mutations = {
 }
 
 export const actions = {
-  async fetchTokenPrice({ getters, commit, dispatch, rootState }) {
+  async fetchTokenPrice({ getters, commit, dispatch, rootGetters }) {
     if (getters.isPriceWatcherDisabled) {
       return
     }
 
     try {
-      const web3 = this.$provider.getWeb3(rootState.settings.netId1.rpc.url)
-      const offchainOracle = new web3.eth.Contract(offchainOracleABI, offchainOracleAddress)
+      const offchainOracle = rootGetters['settings/contractAt'](1, offchainOracleABI, offchainOracleAddress)
       const { tokenAddresses, oneUintAmount, currencyLookup } = getters.getArgsForOracle
 
       const prices = {}

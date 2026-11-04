@@ -2,7 +2,7 @@ import BN from 'bignumber.js'
 import WalletConnectProvider from '@walletconnect/web3-provider'
 
 import { NETWORKS } from '@/constants'
-import networkConfig from '@/networkConfig'
+import { defaultRpc, networkConfigFor } from '@/networkConfig'
 
 const { WC_BRIDGE } = process.env
 
@@ -11,12 +11,7 @@ const SUPPORTED_WALLETS = ['metamask', 'trust', 'imtoken', 'genericWeb3']
 
 const RECONNECT_TIME = 3600000 // 1 hour
 
-const getFirstRpcUrls = (acc, netId) => {
-  const { rpcUrls } = networkConfig[`netId${netId}`]
-  const [{ url }] = Object.values(rpcUrls)
-
-  return { ...acc, [netId]: url }
-}
+const getFirstRpcUrls = (acc, netId) => ({ ...acc, [netId]: defaultRpc(networkConfigFor(netId)).url })
 
 const RPC = NETWORKS.reduce(getFirstRpcUrls, {})
 

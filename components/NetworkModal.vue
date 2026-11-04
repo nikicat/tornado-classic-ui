@@ -24,7 +24,7 @@
 import { mapState, mapActions, mapGetters } from 'vuex'
 
 import { sleep } from '@/utils'
-import config from '@/networkConfig'
+import config, { networkConfigFor } from '@/networkConfig'
 
 export default {
   data() {
@@ -73,7 +73,7 @@ export default {
       }
     },
     checkSupportNetwork(netId) {
-      const isSupport = Object.keys(this.networkConfig).includes(`netId${netId}`)
+      const isSupport = Boolean(networkConfigFor(netId))
 
       if (!isSupport) {
         this.$buefy.snackbar.open({

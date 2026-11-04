@@ -76,7 +76,7 @@ import { toChecksumAddress, isAddress } from 'web3-utils'
 
 import txStatus from '@/store/txStatus'
 import NumberFormat from '@/components/NumberFormat'
-import { sliceAddress, unpackEncryptedMessage } from '@/utils'
+import { sliceAddress, unpackEncryptedMessage, splitNote } from '@/utils'
 
 export default {
   components: {
@@ -103,9 +103,8 @@ export default {
     ...mapState('application', ['statistic']),
     ...mapState('metamask', ['ethAccount']),
     prefix() {
-      let prefix = this.tx.prefix || ''
-      prefix = prefix.split('-')
-      return { currency: prefix[1], amount: prefix[2] }
+      const { currency, amount } = splitNote(this.tx.prefix || '')
+      return { currency, amount }
     },
     activeCopyTooltip() {
       return !!this.tx.note || !this.isSetupAccount || !this.checkDecryptNote

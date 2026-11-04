@@ -3,8 +3,7 @@ import { hexToNumber } from 'web3-utils'
 
 import txStatus from './txStatus'
 
-import { eventsType } from '@/constants'
-import { createChainIdState, parseNote } from '@/utils'
+import { createChainIdState, formatNotePrefix, parseNote, splitNote } from '@/utils'
 
 const initialState = createChainIdState({
   txs: {},
@@ -127,22 +126,20 @@ export const actions = {
     const eventsInterface = rootGetters['application/eventsInterface']
 
     const instances = txs.reduce((acc, curr) => {
-      const [, currency, amount, netId] = curr.prefix.split('-')
+      const { currency, amount, netId } = splitNote(curr.prefix)
 
-      const name = `${amount}${currency}`
-      if (!acc[name]) {
-        const service = eventsInterface.getService({ netId, amount, currency })
-        acc[name] = { currency, amount, netId, service }
+      if (!acc[curr.prefix]) {
+        acc[curr.prefix] = {
+          currency,
+          amount,
+          netId,
+          ...eventsInterface.getPool({ netId, amount, currency })
+        }
       }
       return acc
     }, {})
 
-    await Promise.all(
-      [].concat(
-        Object.values(instances).map((instance) => instance.service.updateEvents(eventsType.DEPOSIT)),
-        Object.values(instances).map((instance) => instance.service.updateEvents(eventsType.WITHDRAWAL))
-      )
-    )
+    await eventsInterface.updatePools(Object.values(instances))
 
     return instances
   },
@@ -154,18 +151,17 @@ export const actions = {
     const instances = await dispatch('getInstances', { txs: pendingTxs })
 
     for (const tx of pendingTxs) {
-      const [, currency, amount, netId] = tx.prefix.split('-')
+      const { netId } = splitNote(tx.prefix)
 
       dispatch('checkSpeedUpEncryptedTx', {
         netId,
         txHash: tx.txHash,
-        type: eventsType.DEPOSIT,
         commitment: tx.commitmentHex,
-        service: instances[`${amount}${currency}`]
+        deposits: instances[tx.prefix].deposits
       })
     }
   },
-  async checkSpeedUpEncryptedTx({ commit, dispatch }, { txHash, commitment, netId, service, type }) {
+  async checkSpeedUpEncryptedTx({ commit, dispatch }, { txHash, commitment, netId, deposits }) {
     try {
       const result = await this.$provider.web3.eth.getTransactionReceipt(txHash)
 
@@ -180,7 +176,7 @@ export const actions = {
           blockNumber: hexToNumber(result.blockNumber)
         })
       } else {
-        const foundEvent = await service.findEvent({ eventName: 'commitment', eventToFind: commitment, type })
+        const foundEvent = await deposits.findEvent({ eventName: 'commitment', eventToFind: commitment })
 
         if (foundEvent) {
           commit('UPDATE_DEPOSIT', {
@@ -211,12 +207,11 @@ export const actions = {
 
     for (const tx of getters.encryptedTxs) {
       if (!tx.isSpent) {
-        const { currency, amount, netId, nullifierHex } = parseNote(`${tx.prefix}-${tx.note}`)
+        const { netId, nullifierHex } = parseNote(`${tx.prefix}-${tx.note}`)
 
-        const isSpent = await instances[`${amount}${currency}`].service.findEvent({
+        const isSpent = await instances[tx.prefix].withdrawals.findEvent({
           eventName: 'nullifierHash',
-          eventToFind: nullifierHex,
-          type: eventsType.WITHDRAWAL
+          eventToFind: nullifierHex
         })
 
         if (isSpent) {
@@ -231,7 +226,7 @@ export const actions = {
     const pendingTxs = transactions.filter((tx) => tx.status === 1)
 
     for (const tx of pendingTxs) {
-      const [, , , netId] = tx.prefix.split('-')
+      const { netId } = splitNote(tx.prefix)
 
       dispatch('checkPendingSpeedUpTx', { txHash: tx.txHash, note: `${tx.prefix}-${tx.note}`, netId })
     }
@@ -362,12 +357,11 @@ export const actions = {
 
     for (const tx of getters.txs) {
       if (tx && !tx.isSpent) {
-        const { currency, amount, netId, nullifierHex } = parseNote(`${tx.prefix}-${tx.note}`)
+        const { netId, nullifierHex } = parseNote(`${tx.prefix}-${tx.note}`)
 
-        const isSpent = await instances[`${amount}${currency}`].service.findEvent({
+        const isSpent = await instances[tx.prefix].withdrawals.findEvent({
           eventName: 'nullifierHash',
-          eventToFind: nullifierHex,
-          type: eventsType.WITHDRAWAL
+          eventToFind: nullifierHex
         })
 
         if (isSpent) {
@@ -395,9 +389,8 @@ export const actions = {
     }
 
     if (type === 'tornado') {
-      const [tornado, , , , hexNote] = note.split('-')
-      const { commitmentHex } = parseNote(note)
-      tx.prefix = `${tornado}-${currency}-${amount}-${netId}`
+      const { hexNote, commitmentHex } = parseNote(note)
+      tx.prefix = formatNotePrefix({ currency, amount, netId })
       tx.isSpent = true
 
       const encryptedTxs = getters.encryptedTxs
@@ -434,10 +427,10 @@ export const actions = {
 
     commit(txMutation, tx)
   },
-  async getBlockNumber({ rootState }, { txHash }) {
+  async getBlockNumber({ rootState, rootGetters }, { txHash }) {
     try {
       const { netId } = rootState.metamask
-      const { url } = rootState.settings[`netId${netId}`].rpc
+      const { url } = rootGetters['settings/getRpc'](netId)
 
       const web3 = this.$provider.getWeb3(url)
 

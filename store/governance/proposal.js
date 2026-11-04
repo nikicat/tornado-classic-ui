@@ -216,7 +216,7 @@ const actions = {
 
     const netId = rootGetters['metamask/netId']
     const govInstance = rootGetters['governance/gov/govContract']({ netId })
-    const web3 = rootGetters['governance/gov/getWeb3']({ netId })
+    const web3 = rootGetters['settings/web3For'](netId)
     const commentListChunks = chunk(comments, CHUNK_COUNT_PER_BATCH_REQUEST)
 
     let results = []
@@ -241,7 +241,7 @@ const actions = {
     const { rootGetters, commit } = context
 
     const netId = rootGetters['metamask/netId']
-    const web3 = rootGetters['governance/gov/getWeb3']({ netId })
+    const web3 = rootGetters['settings/web3For'](netId)
 
     try {
       const addresses = comments

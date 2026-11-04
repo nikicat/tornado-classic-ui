@@ -1,18 +1,17 @@
 import crypto from 'crypto'
 import { BN, toBN } from 'web3-utils'
 
+import { splitNote } from './note'
 import { pedersen } from '@/services'
 
 const CUT_LENGTH = 31
 
 export function parseNote(note) {
-  const [, currency, amount, netId, hexNote] = note.split('-')
+  const fields = splitNote(note)
 
   return {
-    ...parseHexNote(hexNote),
-    netId,
-    amount,
-    currency
+    ...parseHexNote(fields.hexNote),
+    ...fields
   }
 }
 

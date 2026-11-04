@@ -62,7 +62,7 @@
 import { mapGetters, mapMutations } from 'vuex'
 
 import { debounce } from '@/utils'
-import networkConfig from '@/networkConfig'
+import { defaultRpc, networkConfigFor } from '@/networkConfig'
 
 export default {
   props: {
@@ -83,7 +83,7 @@ export default {
   computed: {
     ...mapGetters('settings', ['getRpc']),
     networkConfig() {
-      return networkConfig[`netId${this.netId}`]
+      return networkConfigFor(this.netId)
     },
     isCustomRpc() {
       return this.selectedRpc === 'custom'
@@ -112,7 +112,7 @@ export default {
       this.checkingRpc = false
       this.hasErrorRpc = { type: '', msg: '' }
 
-      this.rpc = Object.entries(this.networkConfig.rpcUrls)[0][1]
+      this.rpc = defaultRpc(this.networkConfig)
       this.selectedRpc = this.rpc.name
       this.checkRpc(this.rpc)
     },

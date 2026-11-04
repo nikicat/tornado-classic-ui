@@ -1,10 +1,9 @@
 /* eslint-disable no-console */
-import Web3 from 'web3'
 import { toHex, fromWei } from 'web3-utils'
 import { GasPriceOracle } from 'gas-price-oracle'
 import { serialize } from '@ethersproject/transactions'
 
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 import OvmGasPriceOracleABI from '@/abis/OvmGasPriceOracle.abi.json'
 import { DUMMY_NONCE, DUMMY_WITHDRAW_DATA } from '@/constants/variables'
 
@@ -26,13 +25,10 @@ export const getters = {
       defaultFallbackGasPrices: gasPrices
     })
   },
-  ovmGasPriceOracleContract: (state, getters, rootState) => ({ netId }) => {
-    const config = networkConfig[`netId${netId}`]
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    const address = config.ovmGasPriceOracleContract
+  ovmGasPriceOracleContract: (state, getters, rootState, rootGetters) => ({ netId }) => {
+    const address = networkConfigFor(netId).ovmGasPriceOracleContract
     if (address) {
-      const web3 = new Web3(url)
-      return new web3.eth.Contract(OvmGasPriceOracleABI, address)
+      return rootGetters['settings/contractAt'](netId, OvmGasPriceOracleABI, address)
     }
 
     return null

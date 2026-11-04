@@ -1,8 +1,8 @@
 import { MerkleTree, PartialMerkleTree } from 'fixed-merkle-tree'
 
-import { trees } from '@/constants'
+import { trees, eventsType, eventsCacheName } from '@/constants'
 import { download } from '@/store/snark'
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 import { mimc, bloomService } from '@/services'
 
 class MerkleTreeService {
@@ -12,6 +12,7 @@ class MerkleTreeService {
     this.currency = currency
     this.commitment = commitment
     this.instanceName = instanceName
+    this.treeName = eventsCacheName({ type: eventsType.DEPOSIT, currency, amount })
 
     this.idb = window.$nuxt.$indexedDB(netId)
     this.bloomService = bloomService({
@@ -20,19 +21,17 @@ class MerkleTreeService {
       commitment,
       instanceName,
       fileFolder: 'trees',
-      fileName: `deposits_${currency}_${amount}_bloom.json.zip`
+      fileName: `${this.treeName}_bloom.json.zip`
     })
   }
 
   getFileName(partNumber = trees.PARTS_COUNT) {
-    return `trees/deposits_${this.currency}_${this.amount}_slice${partNumber}.json.zip`
+    return `trees/${this.treeName}_slice${partNumber}.json.zip`
   }
 
   createTree({ events }) {
-    const { merkleTreeHeight, emptyElement } = networkConfig[`netId${this.netId}`]
-
-    return new MerkleTree(merkleTreeHeight, events, {
-      zeroElement: emptyElement,
+    return new MerkleTree(trees.LEVELS, events, {
+      zeroElement: trees.ZERO_ELEMENT,
       hashFunction: mimc.hash
     })
   }
@@ -52,10 +51,8 @@ class MerkleTreeService {
   }
 
   createPartialTree({ edge, elements }) {
-    const { emptyElement } = networkConfig[`netId${this.netId}`]
-
     return new PartialMerkleTree(trees.LEVELS, edge, elements, {
-      zeroElement: emptyElement,
+      zeroElement: trees.ZERO_ELEMENT,
       hashFunction: mimc.hash
     })
   }
@@ -153,7 +150,7 @@ class MerkleTreeService {
   }
 
   async getTree() {
-    const { nativeCurrency } = networkConfig[`netId${this.netId}`]
+    const { nativeCurrency } = networkConfigFor(this.netId)
     const hasCache = nativeCurrency === this.currency && Number(this.netId) === 1
 
     let cachedTree = await this.getTreeFromDB()

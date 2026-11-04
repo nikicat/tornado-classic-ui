@@ -1,8 +1,7 @@
 /* eslint-disable camelcase */
 /* eslint-disable no-console, import/order */
-import Web3 from 'web3'
 
-import networkConfig from '@/networkConfig'
+import networkConfig, { getEventsRpcUrl, networkConfigFor, poolAddress } from '@/networkConfig'
 import { cachedEventsLength, eventsType } from '@/constants'
 
 import MulticallABI from '@/abis/Multicall.json'
@@ -15,13 +14,16 @@ import { graph, treesInterface, EventsFactory } from '@/services'
 import {
   randomBN,
   parseNote,
+  splitNote,
   toFixedHex,
   saveAsFile,
   isEmptyArray,
   decimalPlaces,
   parseHexNote,
   checkCommitments,
-  buffPedersenHash
+  buffPedersenHash,
+  spanForParts,
+  fetchLogsInRanges
 } from '@/utils'
 
 import { buildGroth16, download, getTornadoKeys } from './snark'
@@ -110,33 +112,24 @@ const mutations = {
 const getters = {
   eventsInterface: (state, getters, rootState, rootGetters) => {
     const netId = rootGetters['metamask/netId']
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    return new EventsFactory(url)
+    const { url } = rootGetters['settings/getRpc'](netId)
+    return new EventsFactory(getEventsRpcUrl(networkConfigFor(netId), url))
   },
-  instanceContract: (state, getters, rootState) => ({ currency, amount, netId }) => {
-    const config = networkConfig[`netId${netId}`]
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    const address = config.tokens[currency].instanceAddress[amount]
-    const web3 = new Web3(url)
-    return new web3.eth.Contract(InstanceABI, address)
+  instanceContract: (state, getters, rootState, rootGetters) => ({ currency, amount, netId }) => {
+    return rootGetters['settings/contractAt'](netId, InstanceABI, poolAddress({ netId, currency, amount }))
   },
-  multicallContract: (state, getters, rootState) => ({ netId }) => {
-    const config = networkConfig[`netId${netId}`]
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    const web3 = new Web3(url)
-    return new web3.eth.Contract(MulticallABI, config.multicall)
+  multicallContract: (state, getters, rootState, rootGetters) => ({ netId }) => {
+    return rootGetters['settings/contractAt'](netId, MulticallABI, networkConfigFor(netId).multicall)
   },
-  tornadoProxyContract: (state, getters, rootState) => ({ netId }) => {
+  tornadoProxyContract: (state, getters, rootState, rootGetters) => ({ netId }) => {
     const {
       'tornado-proxy.contract.tornadocash.eth': tornadoProxy,
       'tornado-router.contract.tornadocash.eth': tornadoRouter,
       'tornado-proxy-light.contract.tornadocash.eth': tornadoProxyLight
-    } = networkConfig[`netId${netId}`]
+    } = networkConfigFor(netId)
 
     const proxyContract = tornadoRouter || tornadoProxy || tornadoProxyLight
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    const web3 = new Web3(url)
-    return new web3.eth.Contract(TornadoProxyABI, proxyContract)
+    return rootGetters['settings/contractAt'](netId, TornadoProxyABI, proxyContract)
   },
   currentContract: (state, getters) => (params) => {
     return getters.tornadoProxyContract(params)
@@ -264,11 +257,16 @@ const actions = {
     const netId = rootGetters['metamask/netId']
     const { currency, amount } = state.selectedStatistic
 
-    const eventService = getters.eventsInterface.getService({ netId, amount, currency })
+    const eventService = getters.eventsInterface.getService({
+      netId,
+      amount,
+      currency,
+      type: eventsType.DEPOSIT
+    })
 
     const graphEvents = await eventService.getEventsFromGraph({ methodName: 'getStatistic' })
 
-    let statistic = graphEvents?.events
+    let statistic = graphEvents.events
 
     if (!statistic || !statistic.length) {
       const fresh = await eventService.getStatisticsRpc({ eventsCount: 10 })
@@ -309,37 +307,12 @@ const actions = {
     try {
       const eventService = getters.eventsInterface.getService(payload)
 
-      const freshEvents = await eventService.updateEvents(payload.type)
+      const freshEvents = await eventService.updateEvents()
 
       return freshEvents
     } catch (err) {
       throw new Error(`Method updateEvents has error: ${err.message}`)
     }
-  },
-  async updateCurrentEvents({ dispatch, rootGetters }, { amount, currency, lastEvent, type, netId }) {
-    let lastBlock = lastEvent
-    const nativeCurrency = rootGetters['metamask/nativeCurrency']
-    const { deployedBlock } = networkConfig[`netId${netId}`]
-
-    if (currency === nativeCurrency && !lastEvent) {
-      lastBlock = await this.$indexedDB(netId).getFromIndex({
-        indexName: 'name',
-        storeName: 'lastEvents',
-        key: `${type}s_${currency}_${amount}`
-      })
-    }
-
-    const params = {
-      type,
-      netId,
-      amount,
-      currency,
-      fromBlock: lastBlock ? lastBlock.blockNumber + 1 : deployedBlock
-    }
-
-    const events = await dispatch('updateEvents', params)
-
-    return events
   },
   async getLastDepositIndex({ getters }, params) {
     try {
@@ -375,7 +348,7 @@ const actions = {
   },
   prepareDeposit({ getters, dispatch, commit, rootGetters }, { prefix }) {
     try {
-      const [, currency, amount, netId] = prefix.split('-')
+      const { currency, amount, netId } = splitNote(prefix)
       const contractInstance = getters.instanceContract({ currency, amount, netId })
 
       const secret = randomBN(31)
@@ -436,7 +409,7 @@ const actions = {
     try {
       const { netId } = rootState.metamask
       const rpc = rootGetters['settings/currentRpc']
-      let { ENCRYPTED_NOTES_BLOCK: deployedBlock } = networkConfig[`netId${netId}`].constants
+      let { ENCRYPTED_NOTES_BLOCK: deployedBlock } = networkConfigFor(netId).constants
 
       const contractInstance = getters.tornadoProxyContract({ netId })
 
@@ -468,8 +441,6 @@ const actions = {
       const web3 = this.$provider.getWeb3(rpc.url)
       const currentBlockNumber = await web3.eth.getBlockNumber()
 
-      let events = []
-
       const { events: graphEvents, lastSyncBlock } = await graph.getAllEncryptedNotes({
         netId,
         fromBlock: deployedBlock
@@ -479,37 +450,14 @@ const actions = {
         deployedBlock = lastSyncBlock
       }
 
-      const blockDifference = Math.ceil(currentBlockNumber - deployedBlock)
-      const divisor = hasCache ? 2 : 10
+      const range = { fromBlock: deployedBlock, toBlock: currentBlockNumber }
+      const { logsBlockRange } = networkConfigFor(netId)
 
-      let blockRange = blockDifference > divisor ? blockDifference / divisor : blockDifference
-
-      if (Number(netId) === 56) {
-        blockRange = 4950
-      }
-
-      let numberParts = blockDifference === 0 ? 1 : Math.ceil(blockDifference / blockRange)
-      const part = Math.ceil(blockDifference / numberParts)
-
-      let fromBlock = deployedBlock
-      let toBlock = deployedBlock + part
-
-      if (toBlock >= currentBlockNumber || toBlock === deployedBlock) {
-        toBlock = 'latest'
-        numberParts = 1
-      }
-
-      for (let i = 0; i < numberParts; i++) {
-        const partOfEvents = await contractInstance.getPastEvents('EncryptedNote', {
-          toBlock,
-          fromBlock
-        })
-        if (partOfEvents) {
-          events = events.concat(partOfEvents)
-        }
-        fromBlock = toBlock
-        toBlock += part
-      }
+      let events = await fetchLogsInRanges({
+        ...range,
+        maxRange: logsBlockRange || spanForParts(range, hasCache ? 2 : 10),
+        fetchRange: (part) => contractInstance.getPastEvents('EncryptedNote', part)
+      })
 
       if (events && events.length) {
         events = events
@@ -546,9 +494,7 @@ const actions = {
   async sendDeposit({ state, rootState, getters, rootGetters, dispatch, commit }, { isEncrypted }) {
     try {
       const { commitment, note, prefix } = state
-      // eslint-disable-next-line prefer-const
-      let [, currency, amount, netId] = prefix.split('-')
-      const config = networkConfig[`netId${netId}`]
+      const { currency, amount, netId } = splitNote(prefix)
       const contractInstance = getters.tornadoProxyContract({ netId })
 
       if (!state.commitment) {
@@ -562,7 +508,7 @@ const actions = {
       const isNative = currency === nativeCurrency
 
       const value = isNative ? toWei(amount, 'ether') : '0'
-      const instance = config.tokens[currency].instanceAddress[amount]
+      const instance = poolAddress({ netId, currency, amount })
 
       let params = [instance, commitment, []]
 
@@ -643,7 +589,6 @@ const actions = {
         note: parsedNote,
         eventName: 'nullifierHash',
         type: eventsType.WITHDRAWAL,
-        methodName: 'getAllWithdrawals',
         eventToFind: parsedNote.nullifierHex
       })
 
@@ -786,14 +731,13 @@ const actions = {
   },
   async withdraw({ state, rootState, dispatch, getters }, { note }) {
     try {
-      const [, currency, amount, netId] = note.split('-')
-      const config = networkConfig[`netId${netId}`]
+      const { currency, amount, netId } = splitNote(note)
       const { proof, args } = state.notes[note]
       const { ethAccount } = rootState.metamask
 
       const contractInstance = getters.tornadoProxyContract({ netId })
 
-      const instance = config.tokens[currency].instanceAddress[amount]
+      const instance = poolAddress({ netId, currency, amount })
       const params = [instance, proof, ...args]
 
       const data = contractInstance.methods.withdraw(...params).encodeABI()
@@ -858,9 +802,9 @@ const actions = {
   },
   async loadEvent({ getters, rootGetters }, { note, type, eventName, eventToFind }) {
     try {
-      const eventService = getters.eventsInterface.getService(note)
+      const eventService = getters.eventsInterface.getService({ ...note, type })
 
-      const foundEvent = await eventService.findEvent({ eventName, eventToFind, type })
+      const foundEvent = await eventService.findEvent({ eventName, eventToFind })
 
       return foundEvent
     } catch (err) {
@@ -875,7 +819,6 @@ const actions = {
         note,
         eventName: 'commitment',
         type: eventsType.DEPOSIT,
-        methodName: 'getAllDeposits',
         eventToFind: note.commitmentHex
       })
 
@@ -906,7 +849,6 @@ const actions = {
         note,
         eventName: 'nullifierHash',
         type: eventsType.WITHDRAWAL,
-        methodName: 'getAllWithdrawals',
         eventToFind: note.nullifierHex
       })
 
@@ -961,8 +903,8 @@ const actions = {
     commit('SAVE_DEFAULT_ETH_TO_RECEIVE', { ethToReceive })
   },
   setNativeCurrency({ commit }, { netId }) {
-    const currency = networkConfig[`netId${netId}`].nativeCurrency
-    const amounts = Object.keys(networkConfig[`netId${netId}`].tokens[currency].instanceAddress)
+    const currency = networkConfigFor(netId).nativeCurrency
+    const amounts = Object.keys(networkConfigFor(netId).tokens[currency].instanceAddress)
     const amount = Math.min(...amounts)
 
     commit('SET_SELECTED_INSTANCE', { currency, amount })

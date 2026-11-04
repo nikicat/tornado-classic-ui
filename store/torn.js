@@ -1,12 +1,11 @@
 /* eslint-disable no-console */
-import Web3 from 'web3'
 import { toBN } from 'web3-utils'
 import tornABI from '../abis/ERC20.abi.json'
 
 import { isWalletRejection } from '@/utils'
 
 const { toWei, toHex, numberToHex } = require('web3-utils')
-const { PermitSigner } = require('../lib/Permit')
+const { permitTypedData } = require('../lib/Permit')
 
 const state = () => {
   return {
@@ -26,9 +25,7 @@ const state = () => {
 const getters = {
   tokenContract: (state, getters, rootState, rootGetters) => {
     const tornContract = rootGetters['metamask/networkConfig']['torn.contract.tornadocash.eth']
-    const { url } = rootGetters['settings/currentRpc']
-    const web3 = new Web3(url)
-    return new web3.eth.Contract(tornABI, tornContract)
+    return rootGetters['settings/contractAt'](rootGetters['metamask/netId'], tornABI, tornContract)
   }
 }
 
@@ -137,12 +134,6 @@ const actions = {
       const netId = rootGetters['metamask/netId']
       const govInstance = rootGetters['governance/gov/govContract']({ netId })
 
-      const domain = {
-        name: 'TornadoCash',
-        version: '1',
-        chainId: netId,
-        verifyingContract: getters.tokenContract._address
-      }
       const oneDayFromNow = Math.ceil(Date.now() / 1000) + 86400
       // fetch nonces
       let nonce = 0
@@ -159,16 +150,15 @@ const actions = {
 
       const value = toWei(amount.toString())
 
-      const args = {
+      const message = permitTypedData({
+        chainId: netId,
+        verifyingContract: getters.tokenContract._address,
         owner: ethAccount,
         spender: govInstance._address,
         value, // 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
         nonce,
         deadline: oneDayFromNow
-      }
-
-      const permitSigner = new PermitSigner(domain, args)
-      const message = permitSigner.getPayload()
+      })
 
       const callParams = {
         method: 'eth_signTypedData_v4',
@@ -201,7 +191,7 @@ const actions = {
 
       // signature validation on contract
       await getters.tokenContract.methods
-        .permit(args.owner, args.spender, args.value, args.deadline, v, r, s)
+        .permit(ethAccount, govInstance._address, value, oneDayFromNow, v, r, s)
         .call()
 
       commit('SAVE_SIGNATURE', { v, r, s, amount, deadline: oneDayFromNow })

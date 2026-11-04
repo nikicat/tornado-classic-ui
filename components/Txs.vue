@@ -149,6 +149,7 @@ import { mapActions, mapGetters, mapState } from 'vuex'
 import Tx from '@/components/Tx'
 import EncryptedTx from '@/components/EncryptedTx'
 import Job from '@/components/Job'
+import { splitNote } from '@/utils'
 const { toWei, toBN } = require('web3-utils')
 
 export default {
@@ -285,7 +286,7 @@ export default {
       return amountA.cmp(amountB)
     },
     getDepositsPast(tx) {
-      const [, currency, amount] = tx.prefix.split('-')
+      const { currency, amount } = splitNote(tx.prefix)
       return this.statistic[currency][amount].nextDepositIndex - tx.index - 1
     },
     setTransactionFilter(value) {

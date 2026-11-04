@@ -1,11 +1,10 @@
 /* eslint-disable no-console */
 /* eslint-disable import/order */
 
-import Web3 from 'web3'
 import { utils } from 'ethers'
 import { ToastProgrammatic as Toast } from 'buefy'
 
-import networkConfig from '@/networkConfig'
+import { networkConfigFor } from '@/networkConfig'
 
 import GovernanceABI from '@/abis/Governance.abi.json'
 import AggregatorABI from '@/abis/Aggregator.abi.json'
@@ -42,29 +41,22 @@ const state = () => {
 }
 
 const getters = {
-  getConfig: (state, getters, rootState) => ({ netId }) => {
-    return networkConfig[`netId${netId}`]
-  },
-  getWeb3: (state, getters, rootState) => ({ netId }) => {
-    const { url } = rootState.settings[`netId${netId}`].rpc
-    return new Web3(url)
-  },
-  govContract: (state, getters, rootState) => ({ netId }) => {
-    const config = getters.getConfig({ netId })
+  govContract: (state, getters, rootState, rootGetters) => ({ netId }) => {
+    const config = networkConfigFor(netId)
     const address = config['governance.contract.tornadocash.eth']
     if (address) {
-      const web3 = getters.getWeb3({ netId })
-      const contract = new web3.eth.Contract(GovernanceABI, address)
-      return contract
+      return rootGetters['settings/contractAt'](netId, GovernanceABI, address)
     }
 
     return null
   },
   aggregatorContract: (state, getters, rootState, rootGetters) => {
     const { aggregatorContract } = rootGetters['metamask/networkConfig']
-    const { url } = rootGetters['settings/currentRpc']
-    const web3 = new Web3(url)
-    return new web3.eth.Contract(AggregatorABI, aggregatorContract)
+    return rootGetters['settings/contractAt'](
+      rootGetters['metamask/netId'],
+      AggregatorABI,
+      aggregatorContract
+    )
   },
   isFetchingProposals: ({ proposals, isFetchingProposals }) => {
     if (proposals && proposals.length && !isFetchingProposals) {
@@ -356,7 +348,7 @@ const actions = {
       const netId = rootGetters['metamask/netId']
       const govInstance = getters.govContract({ netId })
       const delegators = [...state.delegators]
-      const web3 = getters.getWeb3({ netId })
+      const web3 = rootGetters['settings/web3For'](netId)
 
       if (toBN(state.lockedBalance).gt(toBN('0'))) {
         delegators.push(ethAccount)
@@ -651,7 +643,7 @@ const actions = {
       const netId = rootGetters['metamask/netId']
       const aggregatorContract = getters.aggregatorContract
       const govInstance = getters.govContract({ netId })
-      const config = getters.getConfig({ netId })
+      const config = networkConfigFor(netId)
 
       if (!govInstance) {
         return
@@ -801,7 +793,7 @@ const actions = {
       }
 
       const netId = rootGetters['metamask/netId']
-      const config = getters.getConfig({ netId })
+      const config = networkConfigFor(netId)
 
       const aggregatorContract = getters.aggregatorContract
       const govInstance = getters.govContract({ netId })

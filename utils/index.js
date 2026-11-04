@@ -1,16 +1,15 @@
 import FileSaver from 'file-saver'
 
 export * from './crypto'
+export * from './note'
 export * from './debounce'
 export * from './adapters'
 export * from './storeUtils'
 export * from './stringUtils'
 export * from './numberUtils'
 export * from './instanceUtils'
-
-export function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
+export * from './async'
+export * from './blockRange'
 
 export function detectMob() {
   if (

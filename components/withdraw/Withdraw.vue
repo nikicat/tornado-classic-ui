@@ -147,7 +147,7 @@
 import { mapState, mapGetters } from 'vuex'
 import { getTornadoKeys } from '@/store/snark'
 
-import { parseNote } from '@/utils'
+import { formatNote, parseNote, splitNote } from '@/utils'
 import { DONATIONS_ADDRESS } from '@/constants'
 
 import { LinkIcon, SettingsIcon } from '@/components/icons'
@@ -204,7 +204,7 @@ export default {
       return !this.hasErrorNote && !this.error.message
     },
     hasErrorNote() {
-      const note = this.withdrawNote.split('-')[4]
+      const note = splitNote(this.withdrawNote).hexNote
       if (typeof WebAssembly === 'undefined') {
         return {
           type: 'is-warning',
@@ -276,7 +276,7 @@ export default {
   watch: {
     netId(netId, oldNetId) {
       if (netId !== oldNetId) {
-        const [, , , noteNetId] = this.withdrawNote.split('-')
+        const { netId: noteNetId } = splitNote(this.withdrawNote)
 
         if (Number(noteNetId) !== netId && noteNetId) {
           this.error = {
@@ -306,10 +306,10 @@ export default {
           this.depositTimestamp = null
 
           if (!this.hasErrorNote) {
-            const [tornadoPrefix, currency, amount, noteNetId, note] = this.withdrawNote.split('-')
-            if (tornadoPrefix !== 'tornado') {
+            const { tag, currency, amount, netId: noteNetId, hexNote } = splitNote(this.withdrawNote)
+            if (tag !== 'tornado') {
               this.$store.dispatch('loading/disable')
-              this.withdrawNote = `tornado-${currency}-${amount}-${noteNetId}-${note}`
+              this.withdrawNote = formatNote({ currency, amount, netId: noteNetId, hexNote })
               return
             }
             this.getLogs(withdrawNote)
@@ -433,7 +433,7 @@ export default {
       }
     },
     async onWithdraw() {
-      const note = this.withdrawNote.split('-')[4]
+      const note = splitNote(this.withdrawNote).hexNote
       if (note.length !== 126) {
         this.error = {
           type: this.$t('validationError'),

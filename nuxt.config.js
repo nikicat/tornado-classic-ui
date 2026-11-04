@@ -1,5 +1,6 @@
 import { execSync } from 'child_process'
 import webpack from 'webpack'
+import { defaultRpc, networkConfigFor } from './networkConfig'
 
 const hooks = (nuxtConfig) => ({
   'generate:page': (page) => {
@@ -12,7 +13,6 @@ const hooks = (nuxtConfig) => ({
 
 let hasSourceMaps = '#source-map'
 if (process.env.NODE_ENV !== 'development') {
-  // eslint-disable-next-line no-console
   console.log('NODE_ENV', process.env.NODE_ENV)
   hasSourceMaps = false
 }
@@ -28,6 +28,26 @@ function getCurrentCommit() {
     return 'debug'
   }
 }
+
+// Build-time settings compiled into the client bundle as process.env.
+// The whole object replaces process.env, so readers may destructure it.
+const bundledEnv = Object.fromEntries(
+  [
+    'INFURA_KEY',
+    'ALCHEMY_MAINNET_KEY',
+    'ALCHEMY_POLYGON_KEY',
+    'ALCHEMY_OPTIMISM_KEY',
+    'ALCHEMY_ARBITRUM_KEY',
+    'ALCHEMY_GOERLI_KEY',
+    'WC_BRIDGE',
+    'OLD_STORE_NAME',
+    'STORE_NAME',
+    'APP_ENS_NAME',
+    'EVENTS_RPC_URL'
+  ]
+    .map((name) => [name, process.env[name]])
+    .concat([['commit', getCurrentCommit()]])
+)
 
 const modifyHtml = (html) => {
   return html.replace(/data-n-head=""|data-n-head="true"/g, '')
@@ -90,11 +110,6 @@ export default {
         hid: 'og:image',
         property: 'og:image',
         content: 'https://tornado.cash/tw.png'
-      },
-      {
-        hid: 'description',
-        name: 'description',
-        content: 'Non-custodial, trustless, serverless, private transactions on Ethereum network'
       },
       {
         hid: 'keywords',
@@ -186,24 +201,13 @@ export default {
     plugins: [
       new webpack.IgnorePlugin(/worker_threads/),
       new webpack.DefinePlugin({
-        'process.env': JSON.stringify({
-          INFURA_KEY: process.env.INFURA_KEY,
-          ALCHEMY_MAINNET_KEY: process.env.ALCHEMY_MAINNET_KEY,
-          ALCHEMY_POLYGON_KEY: process.env.ALCHEMY_POLYGON_KEY,
-          ALCHEMY_OPTIMISM_KEY: process.env.ALCHEMY_OPTIMISM_KEY,
-          ALCHEMY_ARBITRUM_KEY: process.env.ALCHEMY_ARBITRUM_KEY,
-          ALCHEMY_GOERLI_KEY: process.env.ALCHEMY_GOERLI_KEY,
-          WC_BRIDGE: process.env.WC_BRIDGE,
-          OLD_STORE_NAME: process.env.OLD_STORE_NAME,
-          STORE_NAME: process.env.STORE_NAME,
-          APP_ENS_NAME: process.env.APP_ENS_NAME
-        })
+        'process.env': JSON.stringify(bundledEnv)
       })
     ],
     html: {
       minify: {
-        collapseWhitespace: true, // as @dario30186 mentioned
-        removeComments: true // 👈 add this line
+        collapseWhitespace: true,
+        removeComments: true
       }
     },
     loaders: {
@@ -225,12 +229,9 @@ export default {
       }
     ]
   ],
-  env: {
-    commit: getCurrentCommit()
-  },
 
   provider: {
-    rpcUrl: `https://mainnet.infura.io/v3/${process.env.INFURA_KEY}`
+    rpcUrl: defaultRpc(networkConfigFor(1)).url
   },
 
   // todo make custom loading page

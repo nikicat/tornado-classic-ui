@@ -1,11 +1,10 @@
-/* eslint-disable no-console */
 import Web3 from 'web3'
 import Jszip from 'jszip'
 import axios from 'axios'
 import ENS, { getEnsAddress } from '@ensdomains/ensjs'
 
 import { detectMob } from '@/utils'
-import networkConfig from '@/networkConfig'
+import { defaultRpc, networkConfigFor } from '@/networkConfig'
 
 const { APP_ENS_NAME } = process.env
 
@@ -19,20 +18,16 @@ function buildGroth16() {
 }
 
 function getEns() {
-  const provider = new Web3.providers.HttpProvider(networkConfig.netId1.rpcUrls.Infura.url)
+  const provider = new Web3.providers.HttpProvider(defaultRpc(networkConfigFor(1)).url)
   return new ENS({ provider, ensAddress: getEnsAddress('1') })
 }
 
 async function getTornadoKeys(getProgress) {
-  try {
-    const keys = await Promise.all([
-      download({ name: 'tornado.json.zip', contentType: 'string' }),
-      download({ name: 'tornadoProvingKey.bin.zip', contentType: 'arraybuffer', getProgress })
-    ])
-    return { circuit: JSON.parse(keys[0]), provingKey: keys[1] }
-  } catch (err) {
-    throw err
-  }
+  const keys = await Promise.all([
+    download({ name: 'tornado.json.zip', contentType: 'string' }),
+    download({ name: 'tornadoProvingKey.bin.zip', contentType: 'arraybuffer', getProgress })
+  ])
+  return { circuit: JSON.parse(keys[0]), provingKey: keys[1] }
 }
 
 async function getIPFSIdFromENS(ensName) {
@@ -94,20 +89,16 @@ async function fetchFile({ url, name, getProgress, id, retryAttempt = 0 }) {
  * @param getProgress function
  */
 async function download({ name, contentType, getProgress, eventName = 'events' }) {
-  try {
-    // eslint-disable-next-line no-undef
-    const prefix = __webpack_public_path__.slice(0, -7)
-    const response = await fetchFile({ getProgress, url: prefix, name })
+  // eslint-disable-next-line no-undef
+  const prefix = __webpack_public_path__.slice(0, -7)
+  const response = await fetchFile({ getProgress, url: prefix, name })
 
-    const zip = await jszip.loadAsync(response.data)
-    const file = zip.file(name.replace(`${eventName}/`, '').slice(0, -4))
+  const zip = await jszip.loadAsync(response.data)
+  const file = zip.file(name.replace(`${eventName}/`, '').slice(0, -4))
 
-    const content = await file.async(contentType)
+  const content = await file.async(contentType)
 
-    return content
-  } catch (err) {
-    throw err
-  }
+  return content
 }
 
 export { getTornadoKeys, buildGroth16, download }

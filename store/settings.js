@@ -1,13 +1,11 @@
 /* eslint-disable no-console */
 import Web3 from 'web3'
 
-import networkConfig from '@/networkConfig'
+import networkConfig, { defaultRpc, networkConfigFor } from '@/networkConfig'
 
-const getFirstRpcs = (acc, [netId, { rpcUrls }]) => {
-  const [rpc] = Object.values(rpcUrls)
-
+const getFirstRpcs = (acc, [netId, network]) => {
   acc[netId] = {
-    rpc
+    rpc: defaultRpc(network)
   }
 
   return acc
@@ -33,6 +31,14 @@ export const getters = {
   currentRpc: (state, getters, rootState) => {
     const netId = rootState.metamask.netId
     return state[`netId${netId}`].rpc
+  },
+  web3For: (state, getters) => (netId) => {
+    return new Web3(getters.getRpc(netId).url)
+  },
+  /** Returns the contract with abi at address, read through the selected RPC of network netId. */
+  contractAt: (state, getters) => (netId, abi, address) => {
+    const web3 = getters.web3For(netId)
+    return new web3.eth.Contract(abi, address)
   }
 }
 
@@ -61,7 +67,7 @@ export const actions = {
       return
     }
 
-    const { rpcUrls } = networkConfig[`netId${netId}`]
+    const { rpcUrls } = networkConfigFor(netId)
 
     for (const [, { name, url }] of Object.entries(rpcUrls)) {
       const { isValid, error } = await dispatch('checkRpc', { url, netId })

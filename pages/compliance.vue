@@ -228,8 +228,8 @@
 import Web3 from 'web3'
 import { mapGetters } from 'vuex'
 
-import networkConfig from '@/networkConfig'
-import { parseNote, hashRender } from '@/utils'
+import { networkConfigFor } from '@/networkConfig'
+import { parseNote, splitNote, hashRender } from '@/utils'
 import Verified from '@/components/icons/Verified'
 
 const { isHexStrict } = require('web3-utils')
@@ -266,7 +266,7 @@ export default {
     ...mapGetters('metamask', ['netId']),
     ...mapGetters('token', ['getSymbol']),
     config() {
-      return networkConfig[`netId${this.netId}`]
+      return networkConfigFor(this.netId)
     },
     getEthInstance() {
       const web3 = new Web3(this.currentRpc.url)
@@ -276,7 +276,7 @@ export default {
   watch: {
     netId(netId, oldNetId) {
       if (netId !== oldNetId) {
-        const [, , , noteNetId] = this.withdrawNote.split('-')
+        const { netId: noteNetId } = splitNote(this.withdrawNote)
 
         if (Number(noteNetId) !== netId && noteNetId) {
           this.error = {
@@ -297,7 +297,7 @@ export default {
             throw new Error('enterYourDepositsNote')
           }
 
-          const [, currency, amount, noteNetId, note] = withdrawNote.split('-')
+          const { currency, amount, netId: noteNetId, hexNote: note } = splitNote(withdrawNote)
           if (!note || note.length < 126 || !isHexStrict(note)) {
             throw new Error('noteIsInvalid')
           }

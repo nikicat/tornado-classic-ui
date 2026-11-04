@@ -66,6 +66,7 @@
 import { mapGetters, mapState } from 'vuex'
 import txStatus from '../store/txStatus'
 import NumberFormat from '@/components/NumberFormat'
+import { splitNote } from '@/utils'
 export default {
   components: {
     NumberFormat
@@ -91,9 +92,8 @@ export default {
     ...mapGetters('token', ['toDecimals', 'getSymbol']),
     ...mapState('application', ['statistic']),
     prefix() {
-      let prefix = this.tx.prefix || ''
-      prefix = prefix.split('-')
-      return { currency: prefix[1], amount: prefix[2] }
+      const { currency, amount } = splitNote(this.tx.prefix || '')
+      return { currency, amount }
     },
     amount() {
       if (this.tx.amount === '100000000000000000') {

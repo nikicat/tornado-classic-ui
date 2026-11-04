@@ -1,5 +1,4 @@
 /* eslint-disable no-console */
-import Web3 from 'web3'
 import BN from 'bignumber.js'
 import namehash from 'eth-ens-namehash'
 
@@ -7,7 +6,7 @@ import { schema, relayerRegisterService } from '@/services'
 import { createChainIdState, parseNote, parseSemanticVersion } from '@/utils'
 
 import ENSABI from '@/abis/ENS.abi.json'
-import networkConfig from '@/networkConfig'
+import { poolAddress } from '@/networkConfig'
 
 const getAxios = () => {
   return import('axios')
@@ -83,10 +82,8 @@ export const state = () => {
 }
 
 export const getters = {
-  ethProvider: (state, getters, rootState) => {
-    const { url } = rootState.settings.netId1.rpc
-
-    return new Web3(url)
+  ethProvider: (state, getters, rootState, rootGetters) => {
+    return rootGetters['settings/web3For'](1)
   },
   jobs: (state, getters, rootState, rootGetters) => (type) => {
     const netId = rootGetters['metamask/netId']
@@ -416,8 +413,7 @@ export const actions = {
   async relayTornadoWithdraw({ state, commit, dispatch, rootState }, { note }) {
     const { currency, netId, amount, commitmentHex } = parseNote(note)
 
-    const config = networkConfig[`netId${netId}`]
-    const contract = config.tokens[currency].instanceAddress[amount]
+    const contract = poolAddress({ netId, currency, amount })
 
     try {
       const { proof, args } = rootState.application.notes[note]

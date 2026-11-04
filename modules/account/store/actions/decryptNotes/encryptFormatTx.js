@@ -1,8 +1,7 @@
 import { decrypt } from 'eth-sig-util'
 import { isAddress } from 'web3-utils'
 
-import { eventsType } from '@/constants'
-import { parseHexNote, getInstanceByAddress, unpackEncryptedMessage } from '@/utils'
+import { formatNotePrefix, parseHexNote, getInstanceByAddress, unpackEncryptedMessage } from '@/utils'
 
 export async function _encryptFormatTx({ dispatch, getters, rootGetters }, { events, privateKey }) {
   let result = []
@@ -20,37 +19,32 @@ export async function _encryptFormatTx({ dispatch, getters, rootGetters }, { eve
     { root: true }
   )
 
-  const instances = encryptedEvents.reduce((acc, curr) => {
-    const instance = getInstanceByAddress({ netId, address: curr.address })
-    if (!instance) {
+  const pools = encryptedEvents.reduce((acc, curr) => {
+    if (acc[curr.address]) {
       return acc
     }
-    const name = `${instance.amount}${instance.currency}`
-    if (!acc[name]) {
-      const service = eventsInterface.getService({ netId, ...instance })
-      acc[name] = { ...instance, service }
+    const instance = getInstanceByAddress({ netId, address: curr.address })
+    if (instance) {
+      acc[curr.address] = {
+        ...instance,
+        ...eventsInterface.getPool({ netId, ...instance })
+      }
     }
     return acc
   }, {})
 
-  await Promise.all(
-    [].concat(
-      Object.values(instances).map((instance) => instance.service.updateEvents(eventsType.DEPOSIT)),
-      Object.values(instances).map((instance) => instance.service.updateEvents(eventsType.WITHDRAWAL))
-    )
-  )
+  await eventsInterface.updatePools(Object.values(pools))
 
   const eventBatches = getBatches(encryptedEvents)
 
   for await (const batch of eventBatches) {
     try {
       const depositPromises = batch.map((event) => {
-        const instance = getInstanceByAddress({ netId, address: event.address })
-        if (!instance) {
+        const pool = pools[event.address]
+        if (!pool) {
           return
         }
-        const { service } = instances[`${instance.amount}${instance.currency}`]
-        return getDeposit({ event, netId, service, instance })
+        return getDeposit({ event, netId, pool })
       })
 
       const proceedDeposits = await Promise.all(depositPromises)
@@ -62,8 +56,11 @@ export async function _encryptFormatTx({ dispatch, getters, rootGetters }, { eve
         { root: true }
       )
 
+      // an event with no known pool or no matching deposit commitment yields undefined
       const proceedEvents = await Promise.all(
-        proceedDeposits.map(([event, deposit]) => proceedEvent({ event, getters, deposit, netId, dispatch }))
+        proceedDeposits
+          .filter(Boolean)
+          .map(([event, deposit]) => proceedEvent({ event, getters, deposit, netId, dispatch }))
       )
 
       result = result.concat(proceedEvents)
@@ -119,23 +116,21 @@ function formattingEvents(proceedEvents) {
   }
 }
 
-async function getDeposit({ netId, event, service, instance }) {
+async function getDeposit({ netId, event, pool }) {
   const { commitmentHex, nullifierHex } = parseHexNote(event.note)
 
-  const foundEvent = await service.findEvent({
+  const foundEvent = await pool.deposits.findEvent({
     eventName: 'commitment',
-    eventToFind: commitmentHex,
-    type: eventsType.DEPOSIT
+    eventToFind: commitmentHex
   })
 
   if (!foundEvent) {
     return
   }
 
-  const isSpent = await service.findEvent({
+  const isSpent = await pool.withdrawals.findEvent({
     eventName: 'nullifierHash',
-    eventToFind: nullifierHex,
-    type: eventsType.WITHDRAWAL
+    eventToFind: nullifierHex
   })
 
   const deposit = {
@@ -150,10 +145,10 @@ async function getDeposit({ netId, event, service, instance }) {
     {
       nullifierHex,
       commitmentHex,
-      amount: instance.amount,
+      amount: pool.amount,
       isSpent: Boolean(isSpent),
-      currency: instance.currency,
-      prefix: `tornado-${instance.currency}-${instance.amount}-${netId}`,
+      currency: pool.currency,
+      prefix: formatNotePrefix({ currency: pool.currency, amount: pool.amount, netId }),
       ...deposit
     }
   ]
