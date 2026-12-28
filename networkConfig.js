@@ -42,8 +42,9 @@ const networkConfig = {
       }
     },
     // RPC for reading the pools' past events. The public node in rpcUrls refuses log ranges older than a day.
-    // This one serves old ranges, but it blocks eth_call to the pool contracts, so never use it for calls.
-    eventsRpcUrl: EVENTS_RPC_URL || 'https://gateway.tenderly.co/public/mainnet',
+    // This one serves old ranges, at most logsBlockRange blocks per eth_getLogs request, but it blocks eth_call
+    // to the pool contracts, so never use it for calls.
+    eventsRpc: { url: EVENTS_RPC_URL || 'https://gateway.tenderly.co/public/mainnet', logsBlockRange: 1500 },
     multicall: '0xeefba1e63905ef1d7acba5a8513c70307c1ce441',
     registryContract: '0x58E8dCC13BE9780fC42E8723D8EaD4CF46943dF2',
     echoContractAccount: '0x9B27DD5Bb15d42DC224FCD0B7caEbBe16161Df42',
@@ -532,9 +533,9 @@ export const networkConfigFor = (netId) => configuredNetworks[`netId${netId}`]
 export const poolAddress = ({ netId, currency, amount }) =>
   networkConfigFor(netId).tokens[currency].instanceAddress[amount]
 
-// Returns the RPC URL that reads a network's pool events while rpcUrl is in use.
-// Returns rpcUrl itself when it is a custom RPC or the network has no eventsRpcUrl.
-export function getEventsRpcUrl({ rpcUrls, eventsRpcUrl }, rpcUrl) {
+// Returns the RPC that reads a network's pool events while rpcUrl is in use, as { url, logsBlockRange }.
+// It is rpcUrl itself when that is a custom RPC or the network has no eventsRpc.
+export function getEventsRpc({ rpcUrls, eventsRpc, logsBlockRange }, rpcUrl) {
   const bundled = Object.values(rpcUrls).some(({ url }) => url === rpcUrl)
-  return (bundled && eventsRpcUrl) || rpcUrl
+  return (bundled && eventsRpc) || { url: rpcUrl, logsBlockRange }
 }
