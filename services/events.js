@@ -115,7 +115,8 @@ class EventService {
 
         return {
           events,
-          lastBlock: events[events.length - 1].blockNumber
+          // the withdrawals files are newest first
+          lastBlock: events.reduce((last, { blockNumber }) => Math.max(last, blockNumber), 0)
         }
       }
     } catch (err) {
