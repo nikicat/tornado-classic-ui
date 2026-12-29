@@ -1,7 +1,7 @@
 import fs from 'fs'
 import Jszip from 'jszip'
 import Web3 from 'web3'
-import { defaultRpc, getEventsRpcUrl, networkConfigFor } from '../../networkConfig'
+import { defaultRpc, getEventsRpc, networkConfigFor } from '../../networkConfig'
 import { fetchLogsInRanges, spanForParts } from '../../utils/blockRange'
 
 const jszip = new Jszip()
@@ -52,9 +52,9 @@ export async function loadCachedEvents({ name, directory, deployedBlock }) {
 
 export async function getPastEvents({ type, fromBlock, netId, contractAttrs }) {
   const config = networkConfigFor(netId)
-  const rpcUrl = getEventsRpcUrl(config, defaultRpc(config).url)
+  const { url, logsBlockRange } = getEventsRpc(config, defaultRpc(config).url)
 
-  const provider = new Web3.providers.HttpProvider(rpcUrl)
+  const provider = new Web3.providers.HttpProvider(url)
   const web3 = new Web3(provider)
   const contract = new web3.eth.Contract(...contractAttrs)
 
@@ -63,7 +63,7 @@ export async function getPastEvents({ type, fromBlock, netId, contractAttrs }) {
   console.log(`Fetching ${type}, chainId - ${netId}`)
   return fetchLogsInRanges({
     ...range,
-    maxRange: config.logsBlockRange || spanForParts(range, 20),
+    maxRange: logsBlockRange || spanForParts(range, 20),
     fetchRange: async (part) => {
       console.log(`fromBlock - ${part.fromBlock}`)
       console.log(`toBlock - ${part.toBlock}`)

@@ -1,7 +1,7 @@
 /* eslint-disable camelcase */
 /* eslint-disable no-console, import/order */
 
-import networkConfig, { getEventsRpcUrl, networkConfigFor, poolAddress } from '@/networkConfig'
+import networkConfig, { getEventsRpc, networkConfigFor, poolAddress } from '@/networkConfig'
 import { cachedEventsLength, eventsType } from '@/constants'
 
 import MulticallABI from '@/abis/Multicall.json'
@@ -113,7 +113,7 @@ const getters = {
   eventsInterface: (state, getters, rootState, rootGetters) => {
     const netId = rootGetters['metamask/netId']
     const { url } = rootGetters['settings/getRpc'](netId)
-    return new EventsFactory(getEventsRpcUrl(networkConfigFor(netId), url))
+    return new EventsFactory(getEventsRpc(networkConfigFor(netId), url))
   },
   instanceContract: (state, getters, rootState, rootGetters) => ({ currency, amount, netId }) => {
     return rootGetters['settings/contractAt'](netId, InstanceABI, poolAddress({ netId, currency, amount }))

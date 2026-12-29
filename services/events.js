@@ -14,7 +14,7 @@ import {
 } from '@/constants'
 import { retry, formatEvents, splitBlockRange, fetchLogsInRanges, capitalizeFirstLetter } from '@/utils'
 
-// Block span of each backward step of getStatisticsRpc on networks without logsBlockRange.
+// Block span of each backward step of getStatisticsRpc on RPCs without logsBlockRange.
 const STATISTICS_STEP = 4950
 
 class EventService {
@@ -115,7 +115,8 @@ class EventService {
 
         return {
           events,
-          lastBlock: events[events.length - 1].blockNumber
+          // the withdrawals files are newest first
+          lastBlock: events.reduce((last, { blockNumber }) => Math.max(last, blockNumber), 0)
         }
       }
     } catch (err) {
@@ -156,11 +157,11 @@ class EventService {
       return events
     }
 
-    const { deployedBlock, logsBlockRange = STATISTICS_STEP } = networkConfigFor(this.netId)
+    const { deployedBlock } = networkConfigFor(this.netId)
     const ranges = splitBlockRange({
       fromBlock: deployedBlock,
       toBlock: await this.factoryMethods.getBlockNumber(),
-      maxRange: logsBlockRange
+      maxRange: this.factoryMethods.logsBlockRange || STATISTICS_STEP
     }).reverse()
 
     let events = []
@@ -201,11 +202,10 @@ class EventService {
 
   async getEventsFromRpc({ fromBlock }) {
     try {
-      const { logsBlockRange } = networkConfigFor(this.netId)
       return await fetchLogsInRanges({
         fromBlock,
         toBlock: await this.factoryMethods.getBlockNumber(),
-        maxRange: logsBlockRange,
+        maxRange: this.factoryMethods.logsBlockRange,
         fetchRange: (range) => this.fetchEventsInRange(range)
       })
     } catch (err) {
@@ -255,8 +255,9 @@ class EventService {
 class EventsFactory {
   instances = new Map()
 
-  constructor(rpcUrl) {
-    this.provider = new Web3(rpcUrl).eth
+  constructor({ url, logsBlockRange }) {
+    this.provider = new Web3(url).eth
+    this.logsBlockRange = logsBlockRange
   }
 
   getBlockNumber = () => {
@@ -277,7 +278,8 @@ class EventsFactory {
       ...payload,
       factoryMethods: {
         getContract: this.getContract,
-        getBlockNumber: this.getBlockNumber
+        getBlockNumber: this.getBlockNumber,
+        logsBlockRange: this.logsBlockRange
       }
     })
     this.instances.set(key, instance)
